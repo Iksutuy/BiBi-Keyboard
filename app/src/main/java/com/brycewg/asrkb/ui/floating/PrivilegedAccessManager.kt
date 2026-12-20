@@ -39,10 +39,13 @@ internal object PrivilegedAccessManager {
     private val permissionListeners = CopyOnWriteArraySet<(PermissionRequestResult) -> Unit>()
     private var requestingPermission = false
 
-    fun isServiceGranted(): Boolean = Porter.connection.value?.permission?.value == PermissionState.Granted ||
-        SuiPrivilegedBackend.isGranted()
+    suspend fun isServiceGranted(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (Porter.connection.value?.permission?.value == PermissionState.Granted) return@withContext true
+        val suiAvailable = SuiPrivilegedBackend.ensureInitialized(context)
+        suiAvailable && SuiPrivilegedBackend.isGranted()
+    }
 
-    fun isSuiAvailable(): Boolean = SuiPrivilegedBackend.isAvailable()
+    suspend fun isSuiAvailable(context: Context): Boolean = SuiPrivilegedBackend.ensureInitialized(context)
 
     fun addPermissionResultListener(listener: (PermissionRequestResult) -> Unit) {
         permissionListeners.add(listener)
@@ -57,8 +60,10 @@ internal object PrivilegedAccessManager {
         requestingPermission = true
         scope.launch {
             val result = try {
-                SuiPrivilegedBackend.init(context)
-                if (SuiPrivilegedBackend.isAvailable()) {
+                val suiAvailable = withContext(Dispatchers.IO) {
+                    SuiPrivilegedBackend.ensureInitialized(context)
+                }
+                if (suiAvailable) {
                     if (SuiPrivilegedBackend.requestPermission(context)) {
                         PermissionRequestResult.Granted
                     } else {

@@ -8,11 +8,19 @@ import android.content.pm.PackageManager
 import android.os.IBinder
 import com.brycewg.asrkb.store.debug.DebugLogManager
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
@@ -37,41 +45,170 @@ internal object SuiPrivilegedBackend {
     private const val PERMISSION_TIMEOUT_MS = 30_000L
     private const val COMMAND_TIMEOUT_MS = 15_000L
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initLock = Any()
+    private val listenersRegistered = AtomicBoolean(false)
+
     @Volatile
     private var initialized = false
 
     @Volatile
-    private var suiAvailable = false
+    private var suiInited = false
 
     @Volatile
     private var appContext: Context? = null
 
+    private var retryJob: Job? = null
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        scope.launch {
+            val (context, wasAvailable) = synchronized(initLock) {
+                val previouslyAvailable = initialized && suiInited
+                initialized = false
+                suiInited = false
+                appContext to previouslyAvailable
+            }
+            context?.let {
+                logInit(context, available = false, retry = true)
+                logWarning(context, "sui_binder_dead", emptyMap())
+                if (wasAvailable) KeepAliveCoordinator.refreshRuntime(context)
+                scheduleRetries(context)
+            }
+        }
+    }
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        val context = synchronized(initLock) { appContext }
+        context?.let { app -> scope.launch { ensureInitialized(app, notify = true) } }
+    }
+
     fun init(context: Context) {
-        appContext = context.applicationContext
-        if (initialized) return
-        initialized = true
-        val ok = runCatching { Sui.init(context.packageName) }.getOrDefault(false)
-        suiAvailable = ok && runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        val app = context.applicationContext
+        synchronized(initLock) { appContext = app }
+        if (listenersRegistered.compareAndSet(false, true)) {
+            Shizuku.addBinderDeadListener(binderDeadListener)
+            Shizuku.addBinderReceivedListener(binderReceivedListener)
+        }
+        scope.launch { ensureInitialized(app, notify = true) }
+    }
+
+    suspend fun ensureInitialized(context: Context, notify: Boolean = false): Boolean = ensureInitializedInternal(
+        context,
+        notify,
+        retryOwner = null
+    )
+
+    private suspend fun ensureInitializedInternal(
+        context: Context,
+        notify: Boolean,
+        retryOwner: Job?
+    ): Boolean = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        var initAttempted = false
+        var available = false
+        var becameAvailable = false
+        var lostAvailability = false
+        synchronized(initLock) {
+            appContext = app
+            val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+            val wasAvailable = initialized && suiInited
+            val currentState = SuiInitState(initialized, suiInited).afterPing(binderAlive)
+            initialized = currentState.initialized
+            suiInited = currentState.suiInited
+            if (!initialized || !suiInited || !binderAlive) {
+                initAttempted = true
+                val initOk = runCatching { Sui.init(app.packageName) }.getOrDefault(false)
+                val pingAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+                val state = SuiInitState.afterInit(initOk, pingAlive)
+                suiInited = state.suiInited
+                initialized = state.initialized
+            }
+            available = initialized && suiInited
+            becameAvailable = !wasAvailable && available
+            lostAvailability = wasAvailable && !available
+            if (available) {
+                if (retryJob !== retryOwner) {
+                    retryJob?.cancel()
+                    retryJob = null
+                }
+            }
+        }
+        if (initAttempted || becameAvailable || lostAvailability) logInit(app, available, retry = !available)
+        if (becameAvailable && notify) KeepAliveCoordinator.refreshRuntime(app)
+        if (lostAvailability) KeepAliveCoordinator.refreshRuntime(app)
+        available
+    }
+
+    private fun scheduleRetries(context: Context) {
+        synchronized(initLock) {
+            retryJob?.cancel()
+            retryJob = scope.launch {
+                val owner = currentCoroutineContext().job
+                try {
+                    // Attempts occur at 2s, 5s, and 15s after binder death.
+                    for (waitMs in listOf(2_000L, 3_000L, 10_000L)) {
+                        delay(waitMs)
+                        if (ensureInitializedInternal(context, notify = true, retryOwner = owner)) return@launch
+                    }
+                } finally {
+                    synchronized(initLock) {
+                        if (retryJob === owner) retryJob = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun logInit(context: Context, available: Boolean, retry: Boolean) {
         runCatching {
             DebugLogManager.logBase(
                 context,
                 "keepalive",
                 "sui_init",
-                data = mapOf("available" to suiAvailable)
+                data = mapOf("available" to available, "retry" to retry)
             )
         }
     }
 
     fun isAvailable(): Boolean {
-        if (!initialized) return false
-        return runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        var lostContext: Context? = null
+        val available = synchronized(initLock) {
+            val wasAvailable = initialized && suiInited
+            val pingAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+            val state = SuiInitState(initialized, suiInited).afterPing(pingAlive)
+            initialized = state.initialized
+            suiInited = state.suiInited
+            if (wasAvailable && !state.isAvailable) lostContext = appContext
+            state.isAvailable
+        }
+        lostContext?.let {
+            logInit(it, available = false, retry = true)
+            KeepAliveCoordinator.refreshRuntime(it)
+        }
+        return available
     }
 
     fun isGranted(): Boolean {
-        if (!isAvailable()) return false
-        return runCatching {
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
+        var lostContext: Context? = null
+        val granted = synchronized(initLock) {
+            val wasAvailable = initialized && suiInited
+            val state = SuiInitState(initialized, suiInited)
+                .afterPing(runCatching { Shizuku.pingBinder() }.getOrDefault(false))
+            initialized = state.initialized
+            suiInited = state.suiInited
+            if (wasAvailable && !state.isAvailable) lostContext = appContext
+            if (!state.isAvailable) {
+                false
+            } else {
+                runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }
+                    .getOrDefault(false)
+            }
+        }
+        lostContext?.let {
+            logInit(it, available = false, retry = true)
+            KeepAliveCoordinator.refreshRuntime(it)
+        }
+        return granted
     }
 
     /**
@@ -79,8 +216,8 @@ internal object SuiPrivilegedBackend {
      * when the user already granted shell permission to this package).
      */
     suspend fun requestPermission(context: Context): Boolean {
-        if (!isAvailable()) return false
-        if (isGranted()) return true
+        if (!ensureInitialized(context)) return false
+        if (withContext(Dispatchers.IO) { isGranted() }) return true
         val result = CompletableDeferred<Boolean>()
         val listener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == PERMISSION_REQUEST_CODE) {
@@ -107,7 +244,7 @@ internal object SuiPrivilegedBackend {
         context: Context,
         command: String
     ): PrivilegedAccessManager.ExecResult? = withContext(Dispatchers.IO) {
-        if (!isGranted()) return@withContext null
+        if (!ensureInitialized(context) || !isGranted()) return@withContext null
         var process: ShizukuRemoteProcess? = null
         try {
             val p = newProcess(arrayOf("sh", "-c", command))

@@ -165,7 +165,7 @@ internal object KeepAliveCoordinator {
         }
     }
 
-    private fun refreshRuntime(context: Context) {
+    internal fun refreshRuntime(context: Context) {
         val app = context.applicationContext
         PrivilegedAccessibilityRecovery.requestCheck(app)
         scope.launch {
@@ -197,6 +197,8 @@ internal object KeepAliveCoordinator {
             return
         }
         val connection = Porter.connection.value?.takeIf { it.permission.value == PermissionState.Granted }
+        // refreshRuntime launches reconcile on Dispatchers.IO; SUI binder checks stay off main.
+        if (connection == null) SuiPrivilegedBackend.ensureInitialized(context)
         val sui = connection == null && SuiPrivilegedBackend.isGranted()
         if (bindingJob?.isActive == true && connection === boundConnection && sui == boundSui) return
         bindingJob?.cancelAndJoin()

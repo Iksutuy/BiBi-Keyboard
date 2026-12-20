@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal object PrivilegedAccessibilityRecovery {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -58,7 +59,10 @@ internal object PrivilegedAccessibilityRecovery {
                 ) {
                     return@launch
                 }
-                if (!PrivilegedAccessManager.isServiceGranted() && !PrivilegedAccessManager.isRootProbablyAvailable()) return@launch
+                val privilegedAvailable = withContext(Dispatchers.IO) {
+                    PrivilegedAccessManager.isServiceGranted(app) || PrivilegedAccessManager.isRootProbablyAvailable()
+                }
+                if (!privilegedAvailable) return@launch
                 val now = SystemClock.elapsedRealtime()
                 if (lastAttemptAt?.let { now - it < 30_000L } == true) return@launch
                 lastAttemptAt = now
