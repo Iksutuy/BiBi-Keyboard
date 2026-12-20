@@ -2160,7 +2160,8 @@
         <!-- Android 标准语音识别服务 (RecognitionService) -->
         <service
             android:name=".api.AsrRecognitionService"
-            android:exported="true">
+            android:exported="true"
+            android:foregroundServiceType="microphone">
             <intent-filter>
                 <action android:name="android.speech.RecognitionService" />
                 <category android:name="android.intent.category.DEFAULT" />

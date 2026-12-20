@@ -144,6 +144,10 @@
     <string name="notif_channel_floating_recording">懸浮球錄音</string>
     <string name="notif_channel_floating_recording_desc">懸浮球使用麥克風時顯示錄音狀態。</string>
     <string name="notif_floating_recording_title">%1$s正在錄音</string>
+    <string name="notif_channel_recognition_mic">語音輸入</string>
+    <string name="notif_channel_recognition_mic_desc">保持外部輸入法語音辨識可用時顯示。</string>
+    <string name="notif_recognition_mic_title">語音輸入保持就緒</string>
+    <string name="notif_recognition_mic_desc">外部輸入法語音辨識可在背景執行。</string>
     <string name="notif_floating_recording_desc">懸浮球語音識別正在收聽。</string>
 
     <!-- ============================================== -->

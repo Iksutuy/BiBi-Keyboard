@@ -53,7 +53,11 @@ class AsrRecognitionService : RecognitionService() {
     private val directMicrophoneEngineFactory = AsrDirectMicrophoneEngineFactory()
 
     // 当前活动会话
+    @Volatile
     private var currentSession: RecognitionSession? = null
+
+    @Volatile
+    private var micForegroundActive = false
 
     override fun onDestroy() {
         super.onDestroy()
@@ -63,6 +67,8 @@ class AsrRecognitionService : RecognitionService() {
             serviceScope.cancel()
         } catch (t: Throwable) {
             Log.w(TAG, "onDestroy cleanup failed", t)
+        } finally {
+            stopMicForeground(force = true)
         }
     }
 
@@ -100,6 +106,10 @@ class AsrRecognitionService : RecognitionService() {
             return
         }
 
+        // SpeechRecognizer 客户端在前台，但 AudioRecord 由后台的 BiBi 打开；
+        // 必须在录音前进入麦克风前台服务，否则 audioserver 会按 AppOps 静音。
+        startMicForeground()
+
         // 解析 RecognizerIntent 参数
         val config = parseRecognizerIntent(intent)
         Log.d(
@@ -121,6 +131,7 @@ class AsrRecognitionService : RecognitionService() {
         if (engine == null) {
             Log.e(TAG, "Failed to build ASR engine")
             callback.error(SpeechRecognizer.ERROR_CLIENT)
+            stopMicForeground()
             return
         }
 
@@ -136,7 +147,18 @@ class AsrRecognitionService : RecognitionService() {
         }
 
         // 启动引擎
-        session.start()
+        try {
+            session.start()
+        } catch (t: Throwable) {
+            Log.e(TAG, "session.start failed", t)
+            currentSession = null
+            runCatching { session.cancel() }
+            stopMicForeground()
+            try {
+                callback.error(SpeechRecognizer.ERROR_CLIENT)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun onStopListening(callback: Callback) {
@@ -148,6 +170,30 @@ class AsrRecognitionService : RecognitionService() {
         Log.d(TAG, "onCancel called")
         currentSession?.cancel()
         currentSession = null
+        stopMicForeground()
+    }
+
+    private fun startMicForeground() {
+        if (micForegroundActive) return
+        micForegroundActive = RecognitionMicForeground.start(this)
+    }
+
+    private fun stopMicForeground(force: Boolean = false) {
+        if (!micForegroundActive) return
+        if (!force && shouldKeepMicForeground()) return
+        micForegroundActive = false
+        RecognitionMicForeground.stop(this)
+    }
+
+    /**
+     * 保活开启时保持麦克风前台服务，避免下一次后台会话因 uid 已 idle 而被系统静音。
+     * 未开保活时每个会话结束就退出前台，避免常驻麦克风通知和隐私指示。
+     */
+    private fun shouldKeepMicForeground(): Boolean = try {
+        val p = Prefs(this)
+        p.floatingKeepAliveEnabled || p.floatingKeepAlivePrivilegedEnabled
+    } catch (_: Throwable) {
+        false
     }
 
     /**
@@ -367,6 +413,7 @@ class AsrRecognitionService : RecognitionService() {
                 Log.w(TAG, "Engine cancel failed", t)
             } finally {
                 recordingAudioFocusController.release()
+                stopMicForeground()
             }
         }
 
@@ -559,6 +606,7 @@ class AsrRecognitionService : RecognitionService() {
                     callback.error(SpeechRecognizer.ERROR_CLIENT)
                     finished = true
                     if (currentSession === this@RecognitionSession) currentSession = null
+                    stopMicForeground()
                     return@launch
                 }
                 if (canceled || finished) return@launch
@@ -588,6 +636,7 @@ class AsrRecognitionService : RecognitionService() {
                 if (currentSession === this@RecognitionSession) {
                     currentSession = null
                 }
+                stopMicForeground()
             }
         }
 
@@ -640,6 +689,7 @@ class AsrRecognitionService : RecognitionService() {
             if (currentSession === this) {
                 currentSession = null
             }
+            stopMicForeground()
         }
 
         override fun onStopped() {
@@ -770,6 +820,7 @@ class AsrRecognitionService : RecognitionService() {
                     if (currentSession === this@RecognitionSession) {
                         currentSession = null
                     }
+                    stopMicForeground()
                 }
             }
         }

@@ -144,6 +144,10 @@
     <string name="notif_channel_floating_recording">Floating recording</string>
     <string name="notif_channel_floating_recording_desc">Shows recording status while the floating ball uses the microphone.</string>
     <string name="notif_floating_recording_title">%1$s is recording</string>
+    <string name="notif_channel_recognition_mic">Voice input</string>
+    <string name="notif_channel_recognition_mic_desc">Shown while external keyboard speech recognition stays available.</string>
+    <string name="notif_recognition_mic_title">Voice input ready</string>
+    <string name="notif_recognition_mic_desc">External keyboard speech recognition can run in the background.</string>
     <string name="notif_floating_recording_desc">Floating voice recognition is listening.</string>
 
     <!-- ============================================== -->

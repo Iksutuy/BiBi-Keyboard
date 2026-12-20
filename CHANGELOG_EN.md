@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.7.1-sui.2 (2026-12-20)
+
+### Bug Fixes
+
+- **Background SpeechRecognizer audio silenced by the system:** after BiBi goes to the background and becomes idle, Android/MIUI silences its `AudioRecord` under the while-in-use `RECORD_AUDIO` AppOps policy (`audioserver: App op 27 missing`, `AudioRecordImpl mute`), so a third space-bar press in Fcitx and other external apps had no waveform or audio. `AsrRecognitionService` now enters `FOREGROUND_SERVICE_TYPE_MICROPHONE` before recording and keeps that foreground service while Background keep-alive or Enhanced keep-alive is enabled; it stops after a session when keep-alive is off.
+- **Keep-alive foreground service type:** `FloatingKeepAliveService` now explicitly starts with `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`, fixing the `does not have any types` system log and ROMs that ignore an untyped keep-alive service.
+- **Failure cleanup:** RecognitionService now clears its session/foreground state on start exceptions and processing timeouts, preventing a stale BUSY state or a lingering notification.
+
 ## v4.7.1-sui.1 (2026-12-20)
 
 ### Bug Fixes
