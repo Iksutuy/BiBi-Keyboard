@@ -194,6 +194,17 @@
 | **网络与同步** | OkHttp 5.5 · SyncClipboard · WebDAV |
 | **端侧推理** | sherpa-onnx · TEN-VAD · Foxlet Translate |
 
+## 🧪 测试分支：SUI / 保活 P2 加固（4.7.1-sui.x）
+
+`4.7.1-sui.3` 在已真机确认的 `4.7.1-sui.2`（RecognitionService 麦克风前台服务）之上，收敛 SUI 与保活的 P2 生命周期问题：
+
+- **SUI**：初始化/重连移出主线程并串行化，binder 死亡后 2s / 5s / 15s 有限重试；shell 同时排空 stdout/stderr（单流最多保留 64 KiB）并设 15 秒超时，先清理再取输出。
+- **看门狗**：`recover` 不再持锁执行外部命令；恢复广播前在同一 monitor 内校验 owner 与最终 generation，修复旧客户端误拉起服务；ProGuard 保留反射用公开无参构造。
+- **普通保活**：FGS 启动独立于 watchdog；特权启动失败回退普通启动；系统明确拒绝后台 FGS 后不再重试；意外超时/销毁按 2s / 10s / 60s 重试，10 分钟最多 3 次，稳定前台 2 分钟后重置。
+- **不变项**：不修改 `AsrRecognitionService` 的麦克风 FGS 策略、默认识别服务或 AIDL 协议。
+
+详细改动与验证证据：[CHANGELOG.md](CHANGELOG.md) · [v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) · [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3)。测试签名与旧版一致，可覆盖安装；P2 生命周期分支尚未真机验证。
+
 ## 📈 Star History
 
 <a href="https://www.star-history.com/?type=date&legend=top-left&repos=BryceWG%2FBiBi-Keyboard">
