@@ -107,6 +107,9 @@
 # RootService 由独立 root 进程按类名构造。
 -keep class com.brycewg.asrkb.ui.floating.RootKeepAliveService { public <init>(); }
 
+# Shizuku/SUI reflectively constructs this user service with its public no-arg constructor.
+-keep class com.brycewg.asrkb.ui.floating.PrivilegedKeepAliveUserService { public <init>(); *; }
+
 # Shizuku/SUI：SUI 通过 Shizuku API 直接接入，newProcess 经反射调用。
 -keep class rikka.shizuku.** { *; }
 -keep class rikka.sui.** { *; }
