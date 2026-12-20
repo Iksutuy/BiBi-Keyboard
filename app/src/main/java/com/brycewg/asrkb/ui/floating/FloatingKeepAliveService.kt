@@ -597,11 +597,10 @@ internal data class StableForegroundStartTransition(
 )
 
 internal object StableForegroundTimerPolicy {
-    fun afterAcceptedStart(currentGeneration: Long, foregroundEstablished: Boolean) =
-        StableForegroundStartTransition(
-            generation = currentGeneration + 1,
-            rearmStableTimer = foregroundEstablished
-        )
+    fun afterAcceptedStart(currentGeneration: Long, foregroundEstablished: Boolean) = StableForegroundStartTransition(
+        generation = currentGeneration + 1,
+        rearmStableTimer = foregroundEstablished
+    )
 
     fun shouldResetAttempts(
         timerGeneration: Long,
