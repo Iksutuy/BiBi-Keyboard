@@ -106,9 +106,9 @@
     <string name="cd_floating_edge_handle">Show floating ball</string>
     <string name="toast_battery_whitelist_already">Already ignoring battery optimizations</string>
     <string name="toast_battery_whitelist_failed">Failed to request battery whitelist</string>
-    <string name="toast_shizuku_permission_waiting">Waiting for the privileged service. Start Porter or Shizuku; if both are installed, start Porter.</string>
-    <string name="toast_shizuku_permission_request_failed">Permission was not granted or the privileged service is unavailable. Check Porter or Shizuku and try again.</string>
-    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku is unavailable and root was not detected</string>
+    <string name="toast_shizuku_permission_waiting">Waiting for the privileged service. Start Porter, Shizuku or SUI; in SUI, grant shell permission to this app.</string>
+    <string name="toast_shizuku_permission_request_failed">Permission was not granted or the privileged service is unavailable. Check Porter / Shizuku / SUI and try again.</string>
+    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku / SUI is unavailable and root was not detected</string>
     <string name="toast_floating_recording_foreground_failed">Unable to start microphone foreground service. Open the app once, then try again.</string>
 
     <!-- Floating ASR status messages -->
@@ -194,5 +194,5 @@
     <string name="feature_floating_keep_alive_off_desc">The app is more likely to be stopped after running in the background for a while, so floating-ball and volume-key features may become unavailable.</string>
     <string name="feature_floating_keep_alive_on_desc">Shows an ongoing notification to help keep floating-ball and volume-key features available in the background. Some phones may still require battery settings changes.</string>
     <string name="feature_floating_keep_alive_privileged_off_desc">Stops enhanced keep-alive and restores the background settings it changed.</string>
-    <string name="feature_floating_keep_alive_privileged_on_desc">Helps keep background features running and restores accessibility when needed. Requires Porter, Shizuku or root permission.</string>
+    <string name="feature_floating_keep_alive_privileged_on_desc">Helps keep background features running and restores accessibility when needed. Requires Porter, Shizuku, SUI or root permission.</string>
 </resources>

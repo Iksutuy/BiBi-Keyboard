@@ -106,9 +106,9 @@
     <string name="cd_floating_edge_handle">展開懸浮球</string>
     <string name="toast_battery_whitelist_already">已在電池最佳化白名單中</string>
     <string name="toast_battery_whitelist_failed">申請電池最佳化白名單失敗</string>
-    <string name="toast_shizuku_permission_waiting">正在等待特權服務，請啟動 Porter 或 Shizuku；同時安裝時請啟動 Porter</string>
-    <string name="toast_shizuku_permission_request_failed">未取得授權或特權服務無法使用，請檢查 Porter / Shizuku 後重試</string>
-    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku 無法使用且未偵測到 root</string>
+    <string name="toast_shizuku_permission_waiting">正在等待特權服務，請啟動 Porter、Shizuku 或 SUI；使用 SUI 時請在 SUI 中授予本應用 shell 權限</string>
+    <string name="toast_shizuku_permission_request_failed">未取得授權或特權服務無法使用，請檢查 Porter / Shizuku / SUI 後重試</string>
+    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku / SUI 無法使用且未偵測到 root</string>
     <string name="toast_floating_recording_foreground_failed">無法啟動麥克風前台服務。請先開啟一次應用程式後重試。</string>
 
     <!-- Floating ASR status messages -->
@@ -194,5 +194,5 @@
     <string name="feature_floating_keep_alive_off_desc">應用程式在背景執行一段時間後更容易被系統停止，懸浮球與音量鍵功能可能因此失效。</string>
     <string name="feature_floating_keep_alive_on_desc">顯示一則常駐通知，協助懸浮球與音量鍵功能在背景持續可用。部分手機仍需調整電池設定。</string>
     <string name="feature_floating_keep_alive_privileged_off_desc">停止增強保活，並還原它變更的背景設定。</string>
-    <string name="feature_floating_keep_alive_privileged_on_desc">使用 Porter、Shizuku 或 Root 減少背景中斷，並自動恢復所需的無障礙服務。需要授權。</string>
+    <string name="feature_floating_keep_alive_privileged_on_desc">使用 Porter、Shizuku、SUI 或 Root 減少背景中斷，並自動恢復所需的無障礙服務。需要授權。</string>
 </resources>

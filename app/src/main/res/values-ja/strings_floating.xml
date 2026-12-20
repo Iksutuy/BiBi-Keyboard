@@ -107,9 +107,9 @@
     <string name="cd_floating_edge_handle">フローティングボールを表示</string>
     <string name="toast_battery_whitelist_already">すでに電池最適化の除外済みです</string>
     <string name="toast_battery_whitelist_failed">電池最適化の除外申請に失敗しました</string>
-    <string name="toast_shizuku_permission_waiting">特権サービスを待機中です。Porter または Shizuku を起動してください。両方ある場合は Porter を起動してください。</string>
-    <string name="toast_shizuku_permission_request_failed">権限が許可されていないか、特権サービスを利用できません。Porter / Shizuku を確認して再試行してください。</string>
-    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku が利用できず、root も検出されません</string>
+    <string name="toast_shizuku_permission_waiting">特権サービスを待機中です。Porter、Shizuku または SUI を起動してください。SUI の場合は本アプリに shell 権限を付与してください。</string>
+    <string name="toast_shizuku_permission_request_failed">権限が許可されていないか、特権サービスを利用できません。Porter / Shizuku / SUI を確認して再試行してください。</string>
+    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku / SUI が利用できず、root も検出されません</string>
     <string name="toast_floating_recording_foreground_failed">マイクのフォアグラウンドサービスを開始できません。アプリを一度開いてから再試行してください。</string>
 
     <!-- Floating ASR status messages -->
@@ -195,5 +195,5 @@
     <string name="feature_floating_keep_alive_off_desc">バックグラウンドでしばらく動作すると、アプリが停止されやすくなり、フローティングボールや音量キー機能が使えなくなる場合があります。</string>
     <string name="feature_floating_keep_alive_on_desc">常駐通知を表示し、フローティングボールや音量キー機能をバックグラウンドでも利用しやすくします。端末によっては電池設定の変更も必要です。</string>
     <string name="feature_floating_keep_alive_privileged_off_desc">強化キープアライブを停止し、この機能で変更したバックグラウンド設定を元に戻します。</string>
-    <string name="feature_floating_keep_alive_privileged_on_desc">バックグラウンド機能の停止を減らし、必要なユーザー補助サービスを復帰させます。Porter、Shizuku または root の権限が必要です。</string>
+    <string name="feature_floating_keep_alive_privileged_on_desc">バックグラウンド機能の停止を減らし、必要なユーザー補助サービスを復帰させます。Porter、Shizuku、SUI または root の権限が必要です。</string>
 </resources>

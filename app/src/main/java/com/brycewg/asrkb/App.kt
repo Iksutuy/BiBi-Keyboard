@@ -19,6 +19,7 @@ import com.brycewg.asrkb.store.ApiLogStore
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.store.debug.DebugLogManager
 import com.brycewg.asrkb.ui.floating.KeepAliveCoordinator
+import com.brycewg.asrkb.ui.floating.SuiPrivilegedBackend
 import com.google.android.material.color.DynamicColors
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +74,8 @@ class App : Application() {
             DebugLogManager.logWarning(this, "analytics", "init_failed", t)
         }
 
+        // 尽早向 SUI 请求 Shizuku binder，Porter 无法识别 SUI 时由增强保活单独使用。
+        SuiPrivilegedBackend.init(this)
         KeepAliveCoordinator.init(this)
 
         // 预加载 VAD：仅当已开启“静音自动停止”时，避免首次录音时的模型加载延迟

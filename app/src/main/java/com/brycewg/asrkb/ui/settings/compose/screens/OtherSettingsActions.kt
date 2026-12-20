@@ -34,8 +34,9 @@ internal fun checkPrivilegedKeepAlivePreconditions(
 ): Boolean {
     if (!shouldEnable) return true
     setPendingEnable(false)
-    if (PrivilegedAccessManager.isRootProbablyAvailable()) return true
     if (PrivilegedAccessManager.isServiceGranted()) return true
+    // SUI 不依赖 su/PATH，优先走 SUI 授权；避免把可用 SUI 的用户误判成直接 root。
+    if (!PrivilegedAccessManager.isSuiAvailable() && PrivilegedAccessManager.isRootProbablyAvailable()) return true
 
     setPendingEnable(true)
     PrivilegedAccessManager.requestPermission(context)

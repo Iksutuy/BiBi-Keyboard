@@ -33,7 +33,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 183
-        versionName = "4.7.1"
+        versionName = "4.7.1-sui.1"
 
         // 默认仅构建 arm64-v8a 以减小包体体积；CI 可通过 -PabiFilters=armeabi-v7a 单独出包。
         ndk {
@@ -202,6 +202,8 @@ dependencies {
     implementation("com.github.d4rken-org.porter-api:sdk-extras:0.9.0")
     implementation("com.github.d4rken-org.porter-api:shizuku-compat:0.9.0")
     implementation("com.github.topjohnwu.libsu:service:6.0.0")
+    // SUI 没有管理器应用，Porter 无法识别；通过 Shizuku API 直接获取 SUI binder 并执行保活。
+    implementation("dev.rikka.shizuku:api:13.1.5")
 
     // AAR 占位：sherpa-onnx Kotlin API AAR 放在 app/libs/ 会自动识别
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar", "*.aar"))))

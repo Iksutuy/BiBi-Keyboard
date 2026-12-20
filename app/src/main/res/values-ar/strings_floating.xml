@@ -106,9 +106,9 @@
     <string name="cd_floating_edge_handle">إظهار الكرة العائمة</string>
     <string name="toast_battery_whitelist_already">تحسينات البطارية متجاهلة بالفعل</string>
     <string name="toast_battery_whitelist_failed">فشل طلب استثناء البطارية</string>
-    <string name="toast_shizuku_permission_waiting">بانتظار الخدمة ذات الامتيازات. شغّل Porter أو Shizuku؛ إذا كان كلاهما مثبتاً فشغّل Porter.</string>
-    <string name="toast_shizuku_permission_request_failed">لم يُمنح الإذن أو أن الخدمة غير متاحة. تحقّق من Porter / Shizuku وحاول مجدداً.</string>
-    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku غير متاح ولم يُكتشف root</string>
+    <string name="toast_shizuku_permission_waiting">بانتظار الخدمة ذات الامتيازات. شغّل Porter أو Shizuku أو SUI؛ عند استخدام SUI امنح التطبيق إذن shell.</string>
+    <string name="toast_shizuku_permission_request_failed">لم يُمنح الإذن أو أن الخدمة غير متاحة. تحقّق من Porter / Shizuku / SUI وحاول مجدداً.</string>
+    <string name="toast_shizuku_or_root_unavailable">Porter / Shizuku / SUI غير متاح ولم يُكتشف root</string>
     <string name="toast_floating_recording_foreground_failed">تعذّر بدء خدمة الميكروفون الأمامية. افتح التطبيق مرة ثم أعد المحاولة.</string>
 
     <!-- Floating ASR status messages -->
@@ -194,5 +194,5 @@
     <string name="feature_floating_keep_alive_off_desc">يُرجَّح إيقاف التطبيق بعد التشغيل في الخلفية لفترة، فقد تصبح ميزات الكرة العائمة ومفاتيح الصوت غير متاحة.</string>
     <string name="feature_floating_keep_alive_on_desc">يعرض إشعاراً مستمراً للمساعدة على إبقاء ميزات الكرة العائمة ومفاتيح الصوت متاحة في الخلفية. قد تتطلّب بعض الهواتف تغيير إعدادات البطارية.</string>
     <string name="feature_floating_keep_alive_privileged_off_desc">يوقف الإبقاء المحسّن ويستعيد إعدادات الخلفية التي غيّرها.</string>
-    <string name="feature_floating_keep_alive_privileged_on_desc">يساعد على استمرار ميزات الخلفية ويستعيد خدمة إمكانية الوصول عند الحاجة. يتطلب إذن Porter أو Shizuku أو root.</string>
+    <string name="feature_floating_keep_alive_privileged_on_desc">يساعد على استمرار ميزات الخلفية ويستعيد خدمة إمكانية الوصول عند الحاجة. يتطلب إذن Porter أو Shizuku أو SUI أو root.</string>
 </resources>

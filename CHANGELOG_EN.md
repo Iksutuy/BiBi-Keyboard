@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.7.1-sui.1 (2026-12-20)
+
+### Bug Fixes
+
+- **Enhanced keep-alive now recognizes SUI:** SUI is a Magisk module without a manager app, so Porter's Shizuku backend cannot see it and reports "Porter / Shizuku is unavailable and root was not detected". Enhanced keep-alive now uses the Shizuku API directly for SUI: once shell permission is granted to this app in SUI, it runs background settings, starts the foreground keep-alive service, and binds the privileged watchdog as a SUI user service.
+- **SUI vs. root detection order:** When SUI is available, its permission is requested before falling back to Magisk `su`, so devices with both do not take the root path by mistake.
+
 ## v4.7.1 (2026-12-12)
 
 ### New Features
