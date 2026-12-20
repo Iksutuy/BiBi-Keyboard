@@ -17,8 +17,10 @@ internal data class SuiInitState(
     companion object {
         fun afterInit(initOk: Boolean, pingAlive: Boolean): SuiInitState = SuiInitState(
             initialized = pingAlive,
-            suiInited = initOk,
+            suiInited = initOk && pingAlive,
             binderAlive = pingAlive
         )
+
+        fun shouldInitializeAfterBinderReceived(pingAlive: Boolean): Boolean = !pingAlive
     }
 }

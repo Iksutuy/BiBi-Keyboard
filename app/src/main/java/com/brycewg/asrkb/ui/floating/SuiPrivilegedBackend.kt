@@ -78,8 +78,14 @@ internal object SuiPrivilegedBackend {
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        val context = synchronized(initLock) { appContext }
-        context?.let { app -> scope.launch { ensureInitialized(app, notify = true) } }
+        appContext?.let { app ->
+            scope.launch {
+                val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+                if (SuiInitState.shouldInitializeAfterBinderReceived(binderAlive)) {
+                    ensureInitialized(app, notify = true)
+                }
+            }
+        }
     }
 
     fun init(context: Context) {
