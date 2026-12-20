@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 internal object PrivilegedAccessManager {
-    enum class PrivilegedMethod { Porter, Shizuku, Root, None }
+    enum class PrivilegedMethod { Porter, Shizuku, Sui, Root, None }
     enum class PermissionRequestResult { Granted, NotInstalled, Failed }
 
     data class ExecResult(
@@ -39,7 +39,10 @@ internal object PrivilegedAccessManager {
     private val permissionListeners = CopyOnWriteArraySet<(PermissionRequestResult) -> Unit>()
     private var requestingPermission = false
 
-    fun isServiceGranted(): Boolean = Porter.connection.value?.permission?.value == PermissionState.Granted
+    fun isServiceGranted(): Boolean = Porter.connection.value?.permission?.value == PermissionState.Granted ||
+        SuiPrivilegedBackend.isGranted()
+
+    fun isSuiAvailable(): Boolean = SuiPrivilegedBackend.isAvailable()
 
     fun addPermissionResultListener(listener: (PermissionRequestResult) -> Unit) {
         permissionListeners.add(listener)
@@ -54,15 +57,24 @@ internal object PrivilegedAccessManager {
         requestingPermission = true
         scope.launch {
             val result = try {
-                when (Porter.availability(context)) {
-                    is PorterAvailability.NotInstalled -> PermissionRequestResult.NotInstalled
-                    is PorterAvailability.Incompatible, is PorterAvailability.InstalledUnrecognized -> PermissionRequestResult.Failed
-                    else -> {
-                        val connection = withTimeout(30_000L) { Porter.connection.filterNotNull().first() }
-                        if (connection.requestPermission() == PermissionState.Granted) {
-                            PermissionRequestResult.Granted
-                        } else {
-                            PermissionRequestResult.Failed
+                SuiPrivilegedBackend.init(context)
+                if (SuiPrivilegedBackend.isAvailable()) {
+                    if (SuiPrivilegedBackend.requestPermission(context)) {
+                        PermissionRequestResult.Granted
+                    } else {
+                        PermissionRequestResult.Failed
+                    }
+                } else {
+                    when (Porter.availability(context)) {
+                        is PorterAvailability.NotInstalled -> PermissionRequestResult.NotInstalled
+                        is PorterAvailability.Incompatible, is PorterAvailability.InstalledUnrecognized -> PermissionRequestResult.Failed
+                        else -> {
+                            val connection = withTimeout(30_000L) { Porter.connection.filterNotNull().first() }
+                            if (connection.requestPermission() == PermissionState.Granted) {
+                                PermissionRequestResult.Granted
+                            } else {
+                                PermissionRequestResult.Failed
+                            }
                         }
                     }
                 }
@@ -86,7 +98,9 @@ internal object PrivilegedAccessManager {
         return paths.any { it.isNotBlank() && File(it, "su").exists() }
     }
 
-    suspend fun runShell(context: Context, command: String): ExecResult? = runShellByService(context, command) ?: runShellByRoot(context, command)
+    suspend fun runShell(context: Context, command: String): ExecResult? = runShellByService(context, command)
+        ?: SuiPrivilegedBackend.runShell(context, command)
+        ?: runShellByRoot(context, command)
 
     private suspend fun runShellByService(context: Context, command: String): ExecResult? {
         val connection = Porter.connection.value ?: return null

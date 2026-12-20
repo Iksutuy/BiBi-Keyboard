@@ -1,5 +1,12 @@
 # 更新日志 / Changelog
 
+## v4.7.1-sui.1 (2026-12-20)
+
+### 问题修复
+
+- **增强保活识别 SUI**：SUI 作为 Magisk 模块没有管理器应用，Porter 的 Shizuku 后端无法识别它，会误报“Porter / Shizuku 不可用且未检测到 root”。现在通过 Shizuku API 直接接入 SUI：在 SUI 中给本应用授予 shell 权限后，增强保活会使用 SUI 运行后台设置、拉起前台保活服务，并把特权看门狗绑定为 SUI 用户服务。
+- **SUI 与 Root 的识别顺序**：SUI 可用时优先请求 SUI 授权，避免设备同时存在 Magisk `su` 时误走 Root 路径。
+
 ## v4.7.1 (2026-12-12)
 
 ### 新增功能

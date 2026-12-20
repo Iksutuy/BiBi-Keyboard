@@ -65,6 +65,7 @@ internal object KeepAliveCoordinator {
     private val mutex = Mutex()
     private var bindingJob: Job? = null
     private var boundConnection: PorterConnection? = null
+    private var boundSui: Boolean = false
     private var preferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     fun init(context: Context) {
@@ -190,24 +191,43 @@ internal object KeepAliveCoordinator {
             bindingJob?.cancelAndJoin()
             bindingJob = null
             boundConnection = null
+            boundSui = false
             if (!stopPendingWatchdogs(context)) return
             if (policy.hasPendingRestore) policy.restore()
             return
         }
         val connection = Porter.connection.value?.takeIf { it.permission.value == PermissionState.Granted }
-        if (bindingJob?.isActive == true && connection === boundConnection) return
+        val sui = connection == null && SuiPrivilegedBackend.isGranted()
+        if (bindingJob?.isActive == true && connection === boundConnection && sui == boundSui) return
         bindingJob?.cancelAndJoin()
         bindingJob = null
         boundConnection = connection
+        boundSui = sui
         // 上次进程可能在保存开关后、撤销守护前退出。切换后端时先收回旧守护。
-        if (connection == null && journal.getBoolean("service_started", false)) stopPendingWatchdogs(context, stopRoot = false)
+        val hasStaleService =
+            journal.getBoolean("service_started", false) || journal.getBoolean("sui_started", false)
+        if (connection == null && !sui && hasStaleService) {
+            stopPendingWatchdogs(context, stopRoot = false)
+        }
         if (connection != null &&
             journal.getBoolean("root_started", false) &&
             !stopPendingWatchdogs(context, stopService = false)
         ) {
             return
         }
-        if (connection == null) {
+        if (connection != null &&
+            journal.getBoolean("sui_started", false) &&
+            !stopPendingWatchdogs(context, stopRoot = false, stopService = false)
+        ) {
+            return
+        }
+        if (sui &&
+            journal.getBoolean("root_started", false) &&
+            !stopPendingWatchdogs(context, stopService = false, stopSui = false)
+        ) {
+            return
+        }
+        if (connection == null && !sui) {
             val root = PrivilegedAccessManager.runShellByRoot(context, "true")
             if (root?.ok != true) {
                 logDiag(context, "watchdog_unavailable")
@@ -216,14 +236,22 @@ internal object KeepAliveCoordinator {
         }
         policy.apply()
         bindingJob = scope.launch {
-            val method = connection?.backend?.name?.lowercase() ?: "root"
+            val method = connection?.backend?.name?.lowercase() ?: if (sui) "sui" else "root"
             val args = userServiceArgs(context)
-            val startedKey = if (connection == null) "root_started" else "service_started"
+            val startedKey = when {
+                connection != null -> "service_started"
+                sui -> "sui_started"
+                else -> "root_started"
+            }
             journal.edit().putBoolean(startedKey, true).commit()
             val client = Binder()
             var watchdog: IKeepAliveWatchdog? = null
             try {
-                val binders = connection?.userService(args) ?: rootService(context)
+                val binders = when {
+                    connection != null -> connection.userService(args)
+                    sui -> SuiPrivilegedBackend.userService(context)
+                    else -> rootService(context)
+                }
                 coroutineScope {
                     val channel = binders.produceIn(this)
                     try {
@@ -258,8 +286,13 @@ internal object KeepAliveCoordinator {
                         if (connection != null) {
                             connection.stopUserService(args)
                             journal.edit().remove(startedKey).commit()
+                        } else if (sui) {
+                            SuiPrivilegedBackend.stopUserService(context)
+                            journal.edit().remove(startedKey).commit()
                         }
                     } catch (e: PorterException) {
+                        logDiag(context, "watchdog_stop_failed", data = mapOf("method" to method, "error" to e.javaClass.simpleName), warning = true)
+                    } catch (e: Exception) {
                         logDiag(context, "watchdog_stop_failed", data = mapOf("method" to method, "error" to e.javaClass.simpleName), warning = true)
                     }
                     logDiag(context, "watchdog_detached", mapOf("method" to method))
@@ -276,9 +309,18 @@ internal object KeepAliveCoordinator {
         daemon = true
     )
 
-    private suspend fun stopPendingWatchdogs(context: Context, stopRoot: Boolean = true, stopService: Boolean = true): Boolean {
+    private suspend fun stopPendingWatchdogs(
+        context: Context,
+        stopRoot: Boolean = true,
+        stopService: Boolean = true,
+        stopSui: Boolean = true
+    ): Boolean {
         val journal = context.getSharedPreferences("privileged_keep_alive_runtime", Context.MODE_PRIVATE)
         val connection = Porter.connection.value
+        if (stopSui && journal.getBoolean("sui_started", false)) {
+            SuiPrivilegedBackend.stopUserService(context)
+            journal.edit().remove("sui_started").commit()
+        }
         if (stopService && journal.getBoolean("service_started", false) && connection?.permission?.value == PermissionState.Granted) {
             connection.stopUserService(userServiceArgs(context))
             journal.edit().remove("service_started").commit()
