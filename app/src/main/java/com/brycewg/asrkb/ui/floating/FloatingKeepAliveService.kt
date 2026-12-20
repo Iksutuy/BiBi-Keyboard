@@ -145,7 +145,7 @@ class FloatingKeepAliveService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
-                markStartAccepted()
+                val rearmStableTimer = markStartAccepted()
                 // 系统重启后可能以空 intent 触发重建：开关关闭时立即退出，避免误保活造成耗电。
                 val prefs = try {
                     Prefs(this)
@@ -171,6 +171,7 @@ class FloatingKeepAliveService : Service() {
                 if (keepAliveStarted && intent?.action == ACTION_START) {
                     updateNotification()
                     startNotificationRefreshLoop()
+                    if (rearmStableTimer) startStableForegroundTimer()
                     DebugLogManager.logPersistent(
                         this,
                         "keepalive",
@@ -299,14 +300,19 @@ class FloatingKeepAliveService : Service() {
         startStableForegroundTimer()
     }
 
-    private fun markStartAccepted() {
+    private fun markStartAccepted(): Boolean {
         synchronized(restartLock) {
-            lifecycleGeneration += 1
+            val transition = StableForegroundTimerPolicy.afterAcceptedStart(
+                currentGeneration = lifecycleGeneration,
+                foregroundEstablished = keepAliveStarted
+            )
+            lifecycleGeneration = transition.generation
             userStopped = false
             startRejected = false
             restartScheduled = false
             restartJob?.cancel()
             restartJob = null
+            return transition.rearmStableTimer
         }
     }
 
@@ -338,7 +344,14 @@ class FloatingKeepAliveService : Service() {
         stableForegroundJob = serviceScope.launch {
             delay(STABLE_FOREGROUND_INTERVAL_MS)
             synchronized(restartLock) {
-                if (generation == lifecycleGeneration && keepAliveStarted && !userStopped && !startRejected) {
+                if (StableForegroundTimerPolicy.shouldResetAttempts(
+                        timerGeneration = generation,
+                        currentGeneration = lifecycleGeneration,
+                        keepAliveStarted = keepAliveStarted,
+                        userStopped = userStopped,
+                        startRejected = startRejected
+                    )
+                ) {
                     restartAttempts.clear()
                 }
             }
@@ -576,4 +589,28 @@ class FloatingKeepAliveService : Service() {
         if (this.isNullOrBlank()) return null
         return take(160)
     }
+}
+
+internal data class StableForegroundStartTransition(
+    val generation: Long,
+    val rearmStableTimer: Boolean
+)
+
+internal object StableForegroundTimerPolicy {
+    fun afterAcceptedStart(currentGeneration: Long, foregroundEstablished: Boolean) =
+        StableForegroundStartTransition(
+            generation = currentGeneration + 1,
+            rearmStableTimer = foregroundEstablished
+        )
+
+    fun shouldResetAttempts(
+        timerGeneration: Long,
+        currentGeneration: Long,
+        keepAliveStarted: Boolean,
+        userStopped: Boolean,
+        startRejected: Boolean
+    ): Boolean = timerGeneration == currentGeneration &&
+        keepAliveStarted &&
+        !userStopped &&
+        !startRejected
 }
