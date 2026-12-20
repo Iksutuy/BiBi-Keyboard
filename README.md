@@ -45,6 +45,16 @@
 
 ---
 
+## 🩹 这个 fork 解决了什么痛点
+
+这是 [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) 维护的测试分支（当前测试版 `4.7.1-sui.3`，基于上游 `4.7.1` 及后续未发版提交）。在保留上游 BiBi Keyboard 功能与默认行为的前提下，本 fork 针对「BiBi + 小企鹅（Fcitx5-Android）/ 外部 SpeechRecognizer」在真机上最常见的三个痛点做了加固：
+
+1. **后台语音被系统静音，按住空格没有波形/没有识别结果**：Android/MIUI 会在 BiBi 退到后台并进入 idle 后，按 `RECORD_AUDIO` 的 while-in-use AppOps 策略把 `AudioRecord` 静音（日志常见 `App op 27 missing`、`AudioRecordImpl mute`）。本 fork 让 `RecognitionService` 在录音前进入 `FOREGROUND_SERVICE_TYPE_MICROPHONE` 前台状态；开启「后台保活」或「增强保活」时跨会话保持，未开启时按会话退出；配套的 Fcitx fork 还会在 SpeechRecognizer 就绪但无有效音频时自动回退到 AIDL 录音。
+2. **SUI 用户无法使用增强保活**：SUI 是 Magisk 模块，没有管理器应用，Porter 的 Shizuku 后端会误报「Porter / Shizuku 不可用且未检测到 root」。本 fork 通过 Shizuku API 直接接入 SUI：在 SUI 中给本应用授予 shell 权限后，可执行后台设置、拉起前台保活服务，并把特权看门狗绑定为 SUI 用户服务；SUI 可用时优先走 SUI，避免同时装 Magisk `su` 的设备误走 root。
+3. **保活/看门狗生命周期不够稳**：修复 SUI binder 初始化与重连竞态、看门狗恢复广播的旧客户端代次竞争、SUI shell 输出阻塞/无超时、系统明确拒绝后台 FGS 后反复重启、意外超时/销毁后无界重试等问题；特权启动失败会回退普通前台保活。
+
+适用范围：Android 8.0+（测试版主要面向 64 位 ARM）；测试包使用与旧版一致的测试签名，可覆盖安装。本 fork **不修改**默认语音识别服务、AIDL 协议和上游既有功能；详细改动、验证与已知限制见 [CHANGELOG.md](CHANGELOG.md)、[v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) 与 [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3)。P2 生命周期分支仍需真机验证。
+
 ## 📱 界面预览
 
 <div align="center">

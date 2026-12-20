@@ -45,6 +45,16 @@
 
 ---
 
+## 🩹 What pain points does this fork solve?
+
+This is the test branch maintained at [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) (current test build `4.7.1-sui.3`, based on upstream `4.7.1` plus later unreleased upstream commits). It keeps BiBi Keyboard's features and default behavior while hardening the three pain points most often seen in real use with BiBi + Fcitx5-Android / external SpeechRecognizer:
+
+1. **Background speech is silently muted — holding Space shows no waveform and produces nothing**: after BiBi is backgrounded and becomes idle, Android/MIUI silences its `AudioRecord` under the while-in-use `RECORD_AUDIO` AppOps policy (common logs: `App op 27 missing`, `AudioRecordImpl mute`). This fork makes the `RecognitionService` enter `FOREGROUND_SERVICE_TYPE_MICROPHONE` before recording; that foreground state is kept across sessions while Background keep-alive or Enhanced keep-alive is enabled, and is released per session otherwise. The companion Fcitx fork also falls back from a ready-but-silent SpeechRecognizer session to the AIDL voice engine.
+2. **SUI users could not use Enhanced keep-alive**: SUI is a Magisk module without a manager app, so Porter's Shizuku backend reports "Porter / Shizuku is unavailable and root was not detected". This fork connects to SUI directly through the Shizuku API: once shell permission is granted to this app in SUI, it can run background settings, start the foreground keep-alive service, and bind the privileged watchdog as a SUI user service. SUI is preferred when available, so devices that also have Magisk `su` do not take the root path by mistake.
+3. **Keep-alive/watchdog lifecycle was unreliable**: this fork fixes SUI binder initialization/reconnect races, stale-client generation races in watchdog recovery broadcasts, blocking or unbounded SUI shell output, restart loops after an explicit system rejection of background FGS, and unbounded retries after unexpected timeout/destruction. A failed privileged launch falls back to ordinary foreground keep-alive.
+
+Scope: Android 8.0+ (test builds are primarily 64-bit ARM); test APKs use the same test signing certificate as earlier builds and install over them. This fork does **not** change the default speech recognition service, the AIDL protocol, or existing upstream features. Full changes, verification and known limitations: [CHANGELOG_EN.md](CHANGELOG_EN.md), [v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) and [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3). P2 lifecycle paths still require manual device verification.
+
 ## 📱 UI Showcase
 
 <div align="center">
