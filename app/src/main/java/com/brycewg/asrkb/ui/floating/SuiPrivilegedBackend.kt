@@ -7,8 +7,13 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import com.brycewg.asrkb.store.debug.DebugLogManager
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +49,8 @@ internal object SuiPrivilegedBackend {
     private const val PERMISSION_REQUEST_CODE = 0x5355
     private const val PERMISSION_TIMEOUT_MS = 30_000L
     private const val COMMAND_TIMEOUT_MS = 15_000L
+    private const val MAX_RETAINED_OUTPUT_BYTES = 64 * 1024
+    private const val STREAM_READ_BUFFER_BYTES = 8 * 1024
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val initLock = Any()
@@ -252,30 +259,146 @@ internal object SuiPrivilegedBackend {
     ): PrivilegedAccessManager.ExecResult? = withContext(Dispatchers.IO) {
         if (!ensureInitialized(context) || !isGranted()) return@withContext null
         var process: ShizukuRemoteProcess? = null
+        var stdout: InputStream? = null
+        var stderr: InputStream? = null
+        var stdin: OutputStream? = null
+        val stdoutCapture = BoundedOutputCapture()
+        val stderrCapture = BoundedOutputCapture()
+        val readers = mutableListOf<Thread>()
         try {
+            // newProcess() is a synchronous Binder call. COMMAND_TIMEOUT_MS starts only after
+            // this call returns, so it does not claim to preempt a blocked process creation.
             val p = newProcess(arrayOf("sh", "-c", command))
             process = p
-            val output = p.inputStream.bufferedReader().use { it.readText() }.trim()
-            val finished = withTimeoutOrNull(COMMAND_TIMEOUT_MS) {
-                p.waitForTimeout(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            } ?: false
-            val exit = if (finished) {
-                runCatching { p.exitValue() }.getOrDefault(-1)
-            } else {
-                p.destroy()
-                -1
+            stdout = p.inputStream
+            stderr = p.errorStream
+            stdin = p.outputStream
+            readers += startStreamReader("sui-shell-stdout", stdout!!, stdoutCapture)
+            readers += startStreamReader("sui-shell-stderr", stderr!!, stderrCapture)
+
+            val finished = p.waitForTimeout(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                bestEffort { p.destroy() }
+                closeProcessStreams(stdout, stderr, stdin)
+                joinReaders(readers, 500L)
+                logWarning(context, "sui_shell_timeout", mapOf("timeoutMs" to COMMAND_TIMEOUT_MS))
+                return@withContext PrivilegedAccessManager.ExecResult(
+                    false,
+                    PrivilegedAccessManager.PrivilegedMethod.Sui,
+                    -1,
+                    combineOutput(stdoutCapture.text(), stderrCapture.text())
+                )
             }
-            PrivilegedAccessManager.ExecResult(exit == 0, PrivilegedAccessManager.PrivilegedMethod.Sui, exit, output)
+
+            val exit = runCatching { p.exitValue() }.getOrDefault(-1)
+            // A completed process should let both readers reach EOF and retain all available
+            joinReaders(readers, 1_000L)
+            closeProcessStreams(stdout, stderr, stdin)
+            PrivilegedAccessManager.ExecResult(
+                exit == 0,
+                PrivilegedAccessManager.PrivilegedMethod.Sui,
+                exit,
+                combineOutput(stdoutCapture.text(), stderrCapture.text())
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            logWarning(context, "sui_shell_failed", mapOf("error" to e.javaClass.simpleName))
+            PrivilegedAccessManager.ExecResult(
+                false,
+                PrivilegedAccessManager.PrivilegedMethod.Sui,
+                -1,
+                combineOutput(stdoutCapture.text(), stderrCapture.text())
+            )
         } catch (t: Throwable) {
             logWarning(
                 context,
                 "sui_shell_failed",
-                mapOf("error" to t.javaClass.simpleName, "message" to (t.message ?: ""))
+                mapOf("error" to t.javaClass.simpleName)
             )
-            PrivilegedAccessManager.ExecResult(false, PrivilegedAccessManager.PrivilegedMethod.Sui)
+            PrivilegedAccessManager.ExecResult(
+                false,
+                PrivilegedAccessManager.PrivilegedMethod.Sui,
+                -1,
+                combineOutput(stdoutCapture.text(), stderrCapture.text())
+            )
         } finally {
-            runCatching { process?.destroy() }
+            closeProcessStreams(stdout, stderr, stdin)
+            bestEffort { process?.destroy() }
         }
+    }
+
+    private fun startStreamReader(
+        name: String,
+        stream: InputStream,
+        capture: BoundedOutputCapture
+    ): Thread = Thread {
+        val buffer = ByteArray(STREAM_READ_BUFFER_BYTES)
+        try {
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (count > 0) capture.append(buffer, count)
+            }
+        } catch (_: Throwable) {
+            // Closing a remote stream during timeout/cancellation commonly interrupts read().
+            // The process result and primary shell failure log carry the actionable status.
+        }
+    }.apply {
+        this.name = name
+        isDaemon = true
+        start()
+    }
+
+    private fun joinReaders(readers: List<Thread>, timeoutMs: Long) {
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        readers.forEach { reader ->
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0L) return
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(remainingNanos)
+            val remainingSubMillis = (remainingNanos % TimeUnit.MILLISECONDS.toNanos(1))
+                .toInt()
+                .coerceAtLeast(1)
+            reader.join(remainingMs, remainingSubMillis)
+        }
+    }
+
+    private fun closeProcessStreams(input: InputStream?, error: InputStream?, output: OutputStream?) {
+        bestEffort { input?.close() }
+        bestEffort { error?.close() }
+        bestEffort { output?.close() }
+    }
+
+    private inline fun bestEffort(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Remote process cleanup is best effort; the original result/error is authoritative.
+        }
+    }
+
+    private fun combineOutput(stdout: String, stderr: String): String = buildString {
+        append(stdout)
+        if (stdout.isNotEmpty() && stderr.isNotEmpty()) append('\n')
+        append(stderr)
+    }.trim()
+
+    private class BoundedOutputCapture {
+        private val retainedBytes = ByteArrayOutputStream(MAX_RETAINED_OUTPUT_BYTES)
+        private val retained = AtomicReference("")
+
+        @Synchronized
+        fun append(buffer: ByteArray, count: Int) {
+            val remaining = MAX_RETAINED_OUTPUT_BYTES - retainedBytes.size()
+            if (remaining <= 0) return
+            retainedBytes.write(buffer, 0, count.coerceAtMost(remaining))
+            retained.set(String(retainedBytes.toByteArray(), Charsets.UTF_8))
+        }
+
+        fun text(): String = retained.get()
     }
 
     fun userServiceArgs(context: Context): Shizuku.UserServiceArgs = Shizuku.UserServiceArgs(
