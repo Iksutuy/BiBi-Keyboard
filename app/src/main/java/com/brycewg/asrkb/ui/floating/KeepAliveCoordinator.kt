@@ -105,18 +105,30 @@ internal object KeepAliveCoordinator {
     }
 
     suspend fun runScheduledCheck(context: Context) {
-        refreshRuntime(context)
         logDiag(context, "job_start")
         try {
             val prefs = Prefs(context)
+            val fgsStartResult = if (prefs.floatingKeepAliveEnabled) startForeground(context, "job") else null
+            refreshRuntime(context, fgsAlreadyEnsured = fgsStartResult != null)
             if (!prefs.floatingKeepAlivePrivilegedEnabled) {
                 logDiag(context, "job_skip", mapOf("reason" to "pref_disabled"))
-                return
             }
-            // 独立守护始终按增强开关运行；前台服务只按自己的开关启动。
-            if (!prefs.floatingKeepAliveEnabled) return
-            val result = startForeground(context, "job") ?: return
-            logDiag(context, "job_result", mapOf("method" to result.method.name.lowercase(), "ok" to result.ok, "exit" to result.exitCode))
+            // Keep the result visible even when this pass did not need the ordinary FGS.
+            logDiag(
+                context,
+                "job_result",
+                mapOf(
+                    "attempted" to (fgsStartResult != null),
+                    "method" to fgsStartResult?.method?.name?.lowercase(),
+                    "ok" to fgsStartResult?.ok,
+                    "exit" to fgsStartResult?.exitCode,
+                    "reason" to when {
+                        !prefs.floatingKeepAlivePrivilegedEnabled -> "pref_disabled"
+                        fgsStartResult == null -> "keep_alive_disabled"
+                        else -> null
+                    }
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -143,10 +155,34 @@ internal object KeepAliveCoordinator {
     private suspend fun startForeground(context: Context, source: String): PrivilegedAccessManager.ExecResult? {
         val prefs = Prefs(context)
         if (!prefs.floatingKeepAliveEnabled) return null
-        if (!tryAcquireStartWindow(source)) return null
-        val result = if (prefs.floatingKeepAlivePrivilegedEnabled) {
-            PrivilegedAccessManager.runShell(context, foregroundServiceCommand(context)) ?: startForegroundNormally(context)
+        val result = if (prefs.floatingKeepAlivePrivilegedEnabled && tryAcquireStartWindow(source)) {
+            var privilegedError: String? = null
+            val privilegedResult = try {
+                PrivilegedAccessManager.runShell(context, foregroundServiceCommand(context))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                privilegedError = e.javaClass.simpleName
+                null
+            }
+            if (privilegedResult?.ok == true) {
+                privilegedResult
+            } else {
+                logDiag(
+                    context,
+                    "privileged_start_failed",
+                    mapOf(
+                        "source" to source,
+                        "exit" to privilegedResult?.exitCode,
+                        "reason" to if (privilegedError == null) "not_ok" else "exception",
+                        "error" to privilegedError
+                    ),
+                    warning = true
+                )
+                startForegroundNormally(context)
+            }
         } else {
+            // The cooldown throttles privileged shell launches, not normal FGS ensures.
             startForegroundNormally(context)
         }
         logDiag(context, "start_result", mapOf("source" to source, "method" to result.method.name, "ok" to result.ok, "exit" to result.exitCode))
@@ -165,13 +201,13 @@ internal object KeepAliveCoordinator {
         }
     }
 
-    internal fun refreshRuntime(context: Context) {
+    internal fun refreshRuntime(context: Context, fgsAlreadyEnsured: Boolean = false) {
         val app = context.applicationContext
         PrivilegedAccessibilityRecovery.requestCheck(app)
         scope.launch {
             mutex.withLock {
                 try {
-                    reconcile(app)
+                    reconcile(app, fgsAlreadyEnsured)
                 } catch (e: TimeoutCancellationException) {
                     logDiag(app, "runtime_update_timeout", warning = true)
                 } catch (e: CancellationException) {
@@ -183,8 +219,22 @@ internal object KeepAliveCoordinator {
         }
     }
 
-    private suspend fun reconcile(context: Context) {
+    private suspend fun reconcile(context: Context, fgsAlreadyEnsured: Boolean) {
         val prefs = Prefs(context)
+        val fgsStartResult = if (prefs.floatingKeepAliveEnabled && !fgsAlreadyEnsured) {
+            startForeground(context, "reconcile")
+        } else {
+            null
+        }
+        logDiag(
+            context,
+            "runtime_fgs_result",
+            mapOf(
+                "attempted" to (fgsStartResult != null),
+                "alreadyEnsured" to fgsAlreadyEnsured,
+                "ok" to fgsStartResult?.ok
+            )
+        )
         val policy = BackgroundSettings(context)
         val journal = context.getSharedPreferences("privileged_keep_alive_runtime", Context.MODE_PRIVATE)
         if (!prefs.floatingKeepAlivePrivilegedEnabled) {
@@ -223,11 +273,28 @@ internal object KeepAliveCoordinator {
         ) {
             return
         }
-        if (sui &&
-            journal.getBoolean("root_started", false) &&
-            !stopPendingWatchdogs(context, stopService = false, stopSui = false)
-        ) {
-            return
+        if (sui && journal.getBoolean("root_started", false)) {
+            val rootCleanupFailure = try {
+                withTimeout(15_000L) {
+                    if (stopPendingWatchdogs(context, stopService = false, stopSui = false)) null else "cleanup_failed"
+                }
+            } catch (e: TimeoutCancellationException) {
+                "timeout"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.javaClass.simpleName
+            }
+            if (rootCleanupFailure != null) {
+                logDiag(
+                    context,
+                    "root_watchdog_cleanup_stale",
+                    mapOf("reason" to rootCleanupFailure),
+                    warning = true
+                )
+                // The orphan may survive, but a stale root journal must not block a live SUI backend.
+                journal.edit().remove("root_started").commit()
+            }
         }
         if (connection == null && !sui) {
             val root = PrivilegedAccessManager.runShellByRoot(context, "true")
@@ -259,11 +326,9 @@ internal object KeepAliveCoordinator {
                     try {
                         val binder = withTimeout(15_000L) { channel.receive() }
                         watchdog = attachWatchdog(context, binder, client, method)
-                        startForeground(context, "privileged_ready")
                         // 连接的流完成表示守护死亡；下一次调度/授权事件可以重新绑定。
                         for (next in channel) {
                             watchdog = attachWatchdog(context, next, client, method)
-                            startForeground(context, "privileged_ready")
                         }
                     } finally {
                         channel.cancel()
