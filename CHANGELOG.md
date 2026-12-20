@@ -1,5 +1,13 @@
 # 更新日志 / Changelog
 
+## v4.7.1-sui.2 (2026-12-20)
+
+### 问题修复
+
+- **后台 SpeechRecognizer 录音被系统静音**：Android/MIUI 会在 BiBi 退到后台并进入 idle 后，按 `RECORD_AUDIO` 的 while-in-use AppOps 策略把 BiBi 的 `AudioRecord` 数据静音（`audioserver: App op 27 missing`、`AudioRecordImpl mute`），导致 Fcitx 等外部应用第三次按空格无波形、无录音。`AsrRecognitionService` 现在在录音前进入 `FOREGROUND_SERVICE_TYPE_MICROPHONE` 前台状态；开启「后台保活」或「增强保活」时保持该前台服务，避免下一次后台会话被系统静音；未开保活时仍按会话退出。
+- **后台保活前台服务类型**：`FloatingKeepAliveService` 显式以 `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` 启动前台服务，修复系统日志 `does not have any types` 及部分 ROM 不认可保活服务的问题。
+- **异常清理**：`RecognitionService` 的启动异常与处理超时路径补齐会话/前台服务清理，避免残留 BUSY 或常驻通知。
+
 ## v4.7.1-sui.1 (2026-12-20)
 
 ### 问题修复

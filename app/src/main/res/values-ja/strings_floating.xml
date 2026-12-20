@@ -145,6 +145,10 @@
     <string name="notif_channel_floating_recording">フローティング録音</string>
     <string name="notif_channel_floating_recording_desc">フローティングボールがマイクを使用している間、録音状態を表示します。</string>
     <string name="notif_floating_recording_title">%1$s が録音中</string>
+    <string name="notif_channel_recognition_mic">音声入力</string>
+    <string name="notif_channel_recognition_mic_desc">外部キーボードの音声認識を利用可能に保つ間表示されます。</string>
+    <string name="notif_recognition_mic_title">音声入力の準備完了</string>
+    <string name="notif_recognition_mic_desc">外部キーボードの音声認識をバックグラウンドで実行できます。</string>
     <string name="notif_floating_recording_desc">フローティング音声認識が待機しています。</string>
 
     <!-- ============================================== -->

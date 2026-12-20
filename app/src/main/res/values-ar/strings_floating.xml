@@ -144,6 +144,10 @@
     <string name="notif_channel_floating_recording">تسجيل عائم</string>
     <string name="notif_channel_floating_recording_desc">يعرض حالة التسجيل أثناء استخدام الكرة العائمة للميكروفون.</string>
     <string name="notif_floating_recording_title">%1$s يسجّل</string>
+    <string name="notif_channel_recognition_mic">إدخال صوتي</string>
+    <string name="notif_channel_recognition_mic_desc">يظهر أثناء إبقاء التعرّف الصوتي للوحة المفاتيح الخارجية متاحاً.</string>
+    <string name="notif_recognition_mic_title">الإدخال الصوتي جاهز</string>
+    <string name="notif_recognition_mic_desc">يمكن تشغيل التعرّف الصوتي للوحة المفاتيح الخارجية في الخلفية.</string>
     <string name="notif_floating_recording_desc">التعرّف الصوتي العائم يستمع.</string>
 
     <!-- ============================================== -->
