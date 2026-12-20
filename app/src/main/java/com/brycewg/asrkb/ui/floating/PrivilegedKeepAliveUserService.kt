@@ -141,8 +141,7 @@ class PrivilegedKeepAliveUserService private constructor(private val onEmpty: ()
         return execute(process)
     }
 
-    private fun isCurrentClient(uid: Int, binder: IBinder, generation: Any): Boolean =
-        clients[uid]?.let { it.binder === binder && it.generation === generation } == true
+    private fun isCurrentClient(uid: Int, binder: IBinder, generation: Any): Boolean = clients[uid]?.let { it.binder === binder && it.generation === generation } == true
 
     private fun execute(process: java.lang.Process): Pair<Int, String> {
         val output = StringBuilder()
