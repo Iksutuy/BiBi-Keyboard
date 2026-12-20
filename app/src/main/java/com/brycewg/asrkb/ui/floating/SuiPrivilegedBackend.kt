@@ -278,9 +278,7 @@ internal object SuiPrivilegedBackend {
 
             val finished = p.waitForTimeout(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             if (!finished) {
-                bestEffort { p.destroy() }
-                closeProcessStreams(stdout, stderr, stdin)
-                joinReaders(readers, 500L)
+                cleanupProcess(p, stdout, stderr, stdin, readers, 500L)
                 logWarning(context, "sui_shell_timeout", mapOf("timeoutMs" to COMMAND_TIMEOUT_MS))
                 return@withContext PrivilegedAccessManager.ExecResult(
                     false,
@@ -291,9 +289,17 @@ internal object SuiPrivilegedBackend {
             }
 
             val exit = runCatching { p.exitValue() }.getOrDefault(-1)
-            // A completed process should let both readers reach EOF and retain all available
-            joinReaders(readers, 1_000L)
-            closeProcessStreams(stdout, stderr, stdin)
+            // Close first so readers cannot append after the bounded join and output snapshot.
+            val interruptedDuringCleanup = cleanupProcess(p, stdout, stderr, stdin, readers, 1_000L)
+            if (interruptedDuringCleanup) {
+                logWarning(context, "sui_shell_failed", mapOf("error" to InterruptedException::class.java.simpleName))
+                return@withContext PrivilegedAccessManager.ExecResult(
+                    false,
+                    PrivilegedAccessManager.PrivilegedMethod.Sui,
+                    -1,
+                    combineOutput(stdoutCapture.text(), stderrCapture.text())
+                )
+            }
             PrivilegedAccessManager.ExecResult(
                 exit == 0,
                 PrivilegedAccessManager.PrivilegedMethod.Sui,
@@ -303,6 +309,7 @@ internal object SuiPrivilegedBackend {
         } catch (e: CancellationException) {
             throw e
         } catch (e: InterruptedException) {
+            cleanupProcess(process, stdout, stderr, stdin, readers, 500L)
             Thread.currentThread().interrupt()
             logWarning(context, "sui_shell_failed", mapOf("error" to e.javaClass.simpleName))
             PrivilegedAccessManager.ExecResult(
@@ -317,6 +324,7 @@ internal object SuiPrivilegedBackend {
                 "sui_shell_failed",
                 mapOf("error" to t.javaClass.simpleName)
             )
+            cleanupProcess(process, stdout, stderr, stdin, readers, 500L)
             PrivilegedAccessManager.ExecResult(
                 false,
                 PrivilegedAccessManager.PrivilegedMethod.Sui,
@@ -327,6 +335,20 @@ internal object SuiPrivilegedBackend {
             closeProcessStreams(stdout, stderr, stdin)
             bestEffort { process?.destroy() }
         }
+    }
+
+    /** Destroy and close the remote process before waiting for readers and taking their snapshot. */
+    private fun cleanupProcess(
+        process: ShizukuRemoteProcess?,
+        stdout: InputStream?,
+        stderr: InputStream?,
+        stdin: OutputStream?,
+        readers: List<Thread>,
+        joinTimeoutMs: Long
+    ): Boolean {
+        bestEffort { process?.destroy() }
+        closeProcessStreams(stdout, stderr, stdin)
+        return joinReaders(readers, joinTimeoutMs)
     }
 
     private fun startStreamReader(
@@ -351,17 +373,25 @@ internal object SuiPrivilegedBackend {
         start()
     }
 
-    private fun joinReaders(readers: List<Thread>, timeoutMs: Long) {
+    private fun joinReaders(readers: List<Thread>, timeoutMs: Long): Boolean {
+        var interrupted = false
         val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-        readers.forEach { reader ->
+        for (reader in readers) {
             val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0L) return
+            if (remainingNanos <= 0L) break
             val remainingMs = TimeUnit.NANOSECONDS.toMillis(remainingNanos)
             val remainingSubMillis = (remainingNanos % TimeUnit.MILLISECONDS.toNanos(1))
                 .toInt()
                 .coerceAtLeast(1)
-            reader.join(remainingMs, remainingSubMillis)
+            try {
+                reader.join(remainingMs, remainingSubMillis)
+            } catch (_: InterruptedException) {
+                interrupted = true
+                Thread.interrupted()
+            }
         }
+        if (interrupted) Thread.currentThread().interrupt()
+        return interrupted
     }
 
     private fun closeProcessStreams(input: InputStream?, error: InputStream?, output: OutputStream?) {
