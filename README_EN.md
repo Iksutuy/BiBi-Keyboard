@@ -194,6 +194,17 @@ Use the in-app **One-Tap Setup** checklist on the home screen to grant permissio
 | **Networking & Sync** | OkHttp 5.5 · SyncClipboard · WebDAV |
 | **On-Device Inference** | sherpa-onnx · TEN-VAD · Foxlet Translate |
 
+## 🧪 Test branch: SUI / keep-alive P2 hardening (4.7.1-sui.x)
+
+`4.7.1-sui.3` hardens the SUI and keep-alive lifecycles on top of `4.7.1-sui.2`, whose microphone foreground behavior was device-confirmed:
+
+- **SUI**: initialization and reconnect run serially off the main thread; binder death uses bounded 2s / 5s / 15s retries. Shell commands drain stdout/stderr concurrently (up to 64 KiB retained per stream), time out after 15s, and snapshot output after cleanup.
+- **Watchdog recovery**: `recover` no longer runs external commands while holding the monitor; owner and final generation are checked in the same monitor before the recovery broadcast, fixing stale-client relaunches. ProGuard keeps the public no-arg constructor used reflectively.
+- **Ordinary keep-alive**: FGS start is independent of watchdog attachment; a failed privileged launch falls back to normal start; an explicit system FGS-start rejection suppresses retries. Unexpected timeout/destroy retries at 2s / 10s / 60s (max 3 per 10 minutes) and resets after 2 stable foreground minutes.
+- **Unchanged**: `AsrRecognitionService` microphone FGS policy, the default recognition service, and the AIDL protocol.
+
+Full changes and verification: [CHANGELOG_EN.md](CHANGELOG_EN.md) · [v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) · [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3). Signed with the same test certificate and installs over the previous build; P2 lifecycle paths remain unverified on device.
+
 ## 📈 Star History
 
 <a href="https://www.star-history.com/?type=date&legend=top-left&repos=BryceWG%2FBiBi-Keyboard">
