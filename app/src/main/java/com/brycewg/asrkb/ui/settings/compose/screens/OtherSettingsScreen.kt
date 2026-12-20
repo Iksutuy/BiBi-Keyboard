@@ -142,11 +142,11 @@ fun OtherSettingsScreen(
         }
     }
 
-    fun autoEnablePrivilegedKeepAliveAfterGranted() {
+    suspend fun autoEnablePrivilegedKeepAliveAfterGranted() {
         if (!pendingPrivilegedEnable) return
         pendingPrivilegedEnable = false
         if (prefs.floatingKeepAlivePrivilegedEnabled) return
-        if (!PrivilegedAccessManager.isServiceGranted()) return
+        if (!PrivilegedAccessManager.isServiceGranted(context)) return
 
         prefs.floatingKeepAlivePrivilegedEnabled = true
         refreshState()
@@ -155,7 +155,7 @@ fun OtherSettingsScreen(
     DisposableEffect(context) {
         val listener: (PrivilegedAccessManager.PermissionRequestResult) -> Unit = { result ->
             if (result == PrivilegedAccessManager.PermissionRequestResult.Granted) {
-                autoEnablePrivilegedKeepAliveAfterGranted()
+                coroutineScope.launch { autoEnablePrivilegedKeepAliveAfterGranted() }
             } else {
                 pendingPrivilegedEnable = false
                 showOtherMessage(
@@ -178,7 +178,7 @@ fun OtherSettingsScreen(
         offDescRes: Int,
         onDescRes: Int,
         preferenceKey: String,
-        preCheck: ((Boolean) -> Boolean)? = null,
+        preCheck: (suspend (Boolean) -> Boolean)? = null,
         onChanged: ((Boolean) -> Unit)? = null,
         write: (Boolean) -> Unit
     ) {
@@ -190,13 +190,21 @@ fun OtherSettingsScreen(
             currentState = current,
             preferenceKey = preferenceKey,
             onConfirm = {
-                if (preCheck != null && !preCheck(target)) {
+                if (preCheck == null) {
+                    write(target)
+                    onChanged?.invoke(target)
                     refreshState()
-                    return@settingsFeatureExplainerDialogState
+                } else {
+                    coroutineScope.launch {
+                        if (!preCheck(target)) {
+                            refreshState()
+                            return@launch
+                        }
+                        write(target)
+                        onChanged?.invoke(target)
+                        refreshState()
+                    }
                 }
-                write(target)
-                onChanged?.invoke(target)
-                refreshState()
             }
         )
     }

@@ -15,6 +15,7 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -25,6 +26,7 @@ import com.brycewg.asrkb.store.debug.DebugLogManager
 import com.brycewg.asrkb.ui.AsrVendorUi
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.ArrayDeque
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,14 +44,28 @@ class FloatingKeepAliveService : Service() {
     private val notificationStateLock = Any()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var notificationRefreshJob: Job? = null
+    private var stableForegroundJob: Job? = null
+    private var suppressDestroyRestart = false
 
     companion object {
         private const val TAG = "FloatingKeepAliveSvc"
         private const val CHANNEL_ID = "floating_keep_alive"
         private const val NOTIFICATION_ID = 4101
         private const val NOTIFICATION_REFRESH_INTERVAL_MS = 60_000L
+        private const val STABLE_FOREGROUND_INTERVAL_MS = 2 * 60_000L
+        private const val RESTART_WINDOW_MS = 10 * 60_000L
+        private const val MAX_RESTART_ATTEMPTS = 3
         private const val TOKEN_PREFS = "floating_keep_alive_auth"
         private const val TOKEN_KEY = "caller_token"
+        private val RESTART_BACKOFF_MS = longArrayOf(2_000L, 10_000L, 60_000L)
+        private val restartLock = Any()
+        private val restartAttempts = ArrayDeque<Long>()
+        private val restartScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private var lifecycleGeneration = 0L
+        private var userStopped = false
+        private var restartScheduled = false
+        private var startRejected = false
+        private var restartJob: Job? = null
         const val EXTRA_CALLER_TOKEN = "com.brycewg.asrkb.extra.FLOATING_KEEP_ALIVE_TOKEN"
 
         const val ACTION_START = "com.brycewg.asrkb.action.FLOATING_KEEP_ALIVE_START"
@@ -110,6 +126,7 @@ class FloatingKeepAliveService : Service() {
                 )
             )
             if (!keepAliveStarted) {
+                markUserStopped()
                 stopSelf()
             }
             return START_NOT_STICKY
@@ -117,14 +134,18 @@ class FloatingKeepAliveService : Service() {
 
         when (intent?.action) {
             ACTION_STOP -> {
+                markUserStopped()
                 DebugLogManager.logPersistent(this, "keepalive", "service_stop")
                 keepAliveStarted = false
+                stableForegroundJob?.cancel()
+                stableForegroundJob = null
                 stopNotificationRefreshLoop()
                 clearNotificationSafely()
                 stopSelf()
                 return START_NOT_STICKY
             }
             else -> {
+                val rearmStableTimer = markStartAccepted()
                 // 系统重启后可能以空 intent 触发重建：开关关闭时立即退出，避免误保活造成耗电。
                 val prefs = try {
                     Prefs(this)
@@ -140,6 +161,9 @@ class FloatingKeepAliveService : Service() {
                             "reason" to "pref_disabled"
                         )
                     )
+                    keepAliveStarted = false
+                    stableForegroundJob?.cancel()
+                    stableForegroundJob = null
                     stopForegroundSafely()
                     stopSelf()
                     return START_NOT_STICKY
@@ -147,6 +171,7 @@ class FloatingKeepAliveService : Service() {
                 if (keepAliveStarted && intent?.action == ACTION_START) {
                     updateNotification()
                     startNotificationRefreshLoop()
+                    if (rearmStableTimer) startStableForegroundTimer()
                     DebugLogManager.logPersistent(
                         this,
                         "keepalive",
@@ -193,17 +218,24 @@ class FloatingKeepAliveService : Service() {
             )
         )
         keepAliveStarted = false
+        stableForegroundJob?.cancel()
+        stableForegroundJob = null
         stopNotificationRefreshLoop()
         clearNotificationSafely()
+        scheduleRestart("timeout")
         stopSelf(startId)
     }
 
     override fun onDestroy() {
+        val wasUnexpected = !isUserStopped() && !suppressDestroyRestart
         keepAliveStarted = false
+        stableForegroundJob?.cancel()
+        stableForegroundJob = null
         stopNotificationRefreshLoop()
         serviceScope.cancel()
         clearNotificationSafely()
         super.onDestroy()
+        if (wasUnexpected) scheduleRestart("destroy")
     }
 
     private fun isTrustedCaller(intent: Intent): Boolean {
@@ -219,8 +251,8 @@ class FloatingKeepAliveService : Service() {
     }
 
     private fun startForegroundWithNotification() {
-        val notification = buildKeepAliveNotification()
         try {
+            val notification = buildKeepAliveNotification()
             synchronized(notificationStateLock) {
                 if (!keepAliveStarted) return
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -234,23 +266,174 @@ class FloatingKeepAliveService : Service() {
                 }
             }
         } catch (t: RuntimeException) {
-            if (!isForegroundServiceStartRejected(t)) throw t
-            Log.w(TAG, "Foreground keep-alive start rejected by system", t)
-            DebugLogManager.logPersistent(
-                this,
-                "keepalive",
-                "service_start_rejected",
-                mapOf(
-                    "reason" to "foreground_service_restricted",
-                    "msg" to t.message.safeLogSnippet()
+            if (isForegroundServiceStartRejected(t)) {
+                markStartRejected()
+                Log.w(TAG, "Foreground keep-alive start rejected by system", t)
+                DebugLogManager.logPersistent(
+                    this,
+                    "keepalive",
+                    "service_start_rejected",
+                    mapOf(
+                        "reason" to "foreground_service_restricted",
+                        "msg" to t.message.safeLogSnippet()
+                    )
                 )
-            )
+            } else {
+                Log.e(TAG, "Foreground keep-alive start failed", t)
+                suppressDestroyRestart = true
+                DebugLogManager.logPersistent(
+                    this,
+                    "keepalive",
+                    "service_start_failed",
+                    mapOf("error" to t.javaClass.simpleName, "msg" to t.message.safeLogSnippet())
+                )
+            }
             keepAliveStarted = false
+            stableForegroundJob?.cancel()
+            stableForegroundJob = null
             stopNotificationRefreshLoop()
             stopSelf()
+            if (!isForegroundServiceStartRejected(t)) scheduleRestart("start_failed")
             return
         }
         startNotificationRefreshLoop()
+        startStableForegroundTimer()
+    }
+
+    private fun markStartAccepted(): Boolean {
+        synchronized(restartLock) {
+            val transition = StableForegroundTimerPolicy.afterAcceptedStart(
+                currentGeneration = lifecycleGeneration,
+                foregroundEstablished = keepAliveStarted
+            )
+            lifecycleGeneration = transition.generation
+            userStopped = false
+            startRejected = false
+            restartScheduled = false
+            restartJob?.cancel()
+            restartJob = null
+            return transition.rearmStableTimer
+        }
+    }
+
+    private fun markUserStopped() {
+        synchronized(restartLock) {
+            lifecycleGeneration += 1
+            userStopped = true
+            restartScheduled = false
+            restartJob?.cancel()
+            restartJob = null
+        }
+    }
+
+    private fun markStartRejected() {
+        synchronized(restartLock) {
+            lifecycleGeneration += 1
+            startRejected = true
+            restartScheduled = false
+            restartJob?.cancel()
+            restartJob = null
+        }
+    }
+
+    private fun isUserStopped(): Boolean = synchronized(restartLock) { userStopped }
+
+    private fun startStableForegroundTimer() {
+        stableForegroundJob?.cancel()
+        val generation = synchronized(restartLock) { lifecycleGeneration }
+        stableForegroundJob = serviceScope.launch {
+            delay(STABLE_FOREGROUND_INTERVAL_MS)
+            synchronized(restartLock) {
+                if (StableForegroundTimerPolicy.shouldResetAttempts(
+                        timerGeneration = generation,
+                        currentGeneration = lifecycleGeneration,
+                        keepAliveStarted = keepAliveStarted,
+                        userStopped = userStopped,
+                        startRejected = startRejected
+                    )
+                ) {
+                    restartAttempts.clear()
+                }
+            }
+        }
+    }
+
+    private fun scheduleRestart(reason: String) {
+        val context = applicationContext
+        val scheduledGeneration: Long
+        val delayMs: Long
+        synchronized(restartLock) {
+            if (userStopped || startRejected || restartScheduled || !isKeepAliveEnabled(context)) return
+            val now = SystemClock.elapsedRealtime()
+            while (restartAttempts.isNotEmpty() && now - restartAttempts.first() >= RESTART_WINDOW_MS) {
+                restartAttempts.removeFirst()
+            }
+            if (restartAttempts.size >= MAX_RESTART_ATTEMPTS) {
+                DebugLogManager.logPersistent(
+                    context,
+                    "keepalive",
+                    "service_restart_suppressed",
+                    mapOf("reason" to "attempt_limit", "trigger" to reason)
+                )
+                return
+            }
+            delayMs = RESTART_BACKOFF_MS[restartAttempts.size]
+            restartScheduled = true
+            scheduledGeneration = lifecycleGeneration
+            restartJob = restartScope.launch {
+                delay(delayMs)
+                synchronized(restartLock) {
+                    if (scheduledGeneration != lifecycleGeneration || userStopped || startRejected || !isKeepAliveEnabled(context)) {
+                        if (scheduledGeneration == lifecycleGeneration) restartScheduled = false
+                        return@synchronized
+                    }
+                    restartScheduled = false
+                    val attemptTime = SystemClock.elapsedRealtime()
+                    while (restartAttempts.isNotEmpty() && attemptTime - restartAttempts.first() >= RESTART_WINDOW_MS) {
+                        restartAttempts.removeFirst()
+                    }
+                    if (restartAttempts.size >= MAX_RESTART_ATTEMPTS) {
+                        DebugLogManager.logPersistent(
+                            context,
+                            "keepalive",
+                            "service_restart_suppressed",
+                            mapOf("reason" to "attempt_limit", "trigger" to reason)
+                        )
+                        return@synchronized
+                    }
+                    restartAttempts.addLast(attemptTime)
+                    try {
+                        DebugLogManager.logPersistent(
+                            context,
+                            "keepalive",
+                            "service_restart_attempt",
+                            mapOf("trigger" to reason, "delayMs" to delayMs)
+                        )
+                        start(context)
+                    } catch (t: RuntimeException) {
+                        Log.w(TAG, "Failed to schedule keep-alive restart", t)
+                        DebugLogManager.logPersistent(
+                            context,
+                            "keepalive",
+                            "service_restart_failed",
+                            mapOf("trigger" to reason, "error" to t.javaClass.simpleName)
+                        )
+                        if (isForegroundServiceStartRejected(t)) {
+                            markStartRejected()
+                        } else {
+                            scheduleRestart("start_call_failed")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isKeepAliveEnabled(context: Context): Boolean = try {
+        Prefs(context).floatingKeepAliveEnabled
+    } catch (t: Throwable) {
+        Log.w(TAG, "Failed to read keep-alive preference before restart", t)
+        false
     }
 
     private fun localizedContext(): Context = LocaleHelper.wrap(this)
@@ -406,4 +589,27 @@ class FloatingKeepAliveService : Service() {
         if (this.isNullOrBlank()) return null
         return take(160)
     }
+}
+
+internal data class StableForegroundStartTransition(
+    val generation: Long,
+    val rearmStableTimer: Boolean
+)
+
+internal object StableForegroundTimerPolicy {
+    fun afterAcceptedStart(currentGeneration: Long, foregroundEstablished: Boolean) = StableForegroundStartTransition(
+        generation = currentGeneration + 1,
+        rearmStableTimer = foregroundEstablished
+    )
+
+    fun shouldResetAttempts(
+        timerGeneration: Long,
+        currentGeneration: Long,
+        keepAliveStarted: Boolean,
+        userStopped: Boolean,
+        startRejected: Boolean
+    ): Boolean = timerGeneration == currentGeneration &&
+        keepAliveStarted &&
+        !userStopped &&
+        !startRejected
 }

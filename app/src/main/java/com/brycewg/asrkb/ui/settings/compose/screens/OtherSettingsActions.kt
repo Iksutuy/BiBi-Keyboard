@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 private const val OTHER_ACTION_TAG = "OtherSettingsActions"
 
-internal fun checkPrivilegedKeepAlivePreconditions(
+internal suspend fun checkPrivilegedKeepAlivePreconditions(
     context: Context,
     shouldEnable: Boolean,
     setPendingEnable: (Boolean) -> Unit,
@@ -34,9 +34,11 @@ internal fun checkPrivilegedKeepAlivePreconditions(
 ): Boolean {
     if (!shouldEnable) return true
     setPendingEnable(false)
-    if (PrivilegedAccessManager.isServiceGranted()) return true
+    if (PrivilegedAccessManager.isServiceGranted(context)) return true
     // SUI 不依赖 su/PATH，优先走 SUI 授权；避免把可用 SUI 的用户误判成直接 root。
-    if (!PrivilegedAccessManager.isSuiAvailable() && PrivilegedAccessManager.isRootProbablyAvailable()) return true
+    val suiAvailable = PrivilegedAccessManager.isSuiAvailable(context)
+    val rootAvailable = withContext(Dispatchers.IO) { PrivilegedAccessManager.isRootProbablyAvailable() }
+    if (!suiAvailable && rootAvailable) return true
 
     setPendingEnable(true)
     PrivilegedAccessManager.requestPermission(context)

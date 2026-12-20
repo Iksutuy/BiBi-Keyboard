@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.7.1-sui.3 (2026-12-20)
+
+### Bug Fixes
+
+- **More reliable enhanced keep-alive and SUI:** SUI initialization and binder reconnection now run serially in the background with bounded retries. SUI shell commands drain stdout and stderr concurrently and have a process timeout to avoid pipe deadlocks.
+- **Watchdog recovery safety:** privileged watchdog commands no longer hold the client monitor; recovery rechecks the client generation before handing off the broadcast so an old client cannot relaunch the app.
+- **Ordinary foreground keep-alive recovery:** foreground keep-alive is ensured independently of watchdog attachment; a failed privileged launch falls back to the normal app start. Unexpected timeout/destruction uses bounded backoff, while an explicit system rejection of background FGS start suppresses retries to prevent a loop.
+- **R8 keep rule:** preserve the public no-argument constructor of the watchdog service instantiated reflectively by SUI.
+
 ## v4.7.1-sui.2 (2026-12-20)
 
 ### Bug Fixes
