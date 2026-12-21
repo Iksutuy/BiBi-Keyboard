@@ -27,10 +27,13 @@
     <string name="label_dash_fun_asr">استخدام نموذج Fun-ASR (fun-asr-realtime)</string>
     <string name="dash_lang_auto">اكتشاف تلقائي</string>
     <string name="label_dash_region">نقطة النهاية</string>
-    <string name="dash_region_cn">الصين القارية (maas.qianwenaiapi.com)</string>
-    <string name="dash_region_intl">دولي (maas.qwencloudapi.com)</string>
+    <string name="dash_region_cn">Alibaba Cloud Bailian · الصين القارية (dashscope.aliyuncs.com)</string>
+    <string name="dash_region_intl">Alibaba Cloud Bailian · دولي (dashscope-intl.aliyuncs.com)</string>
+    <string name="dash_region_qianwen_cn">Qianwen MaaS · الصين القارية (maas.qianwenaiapi.com)</string>
+    <string name="dash_region_qianwen_intl">Qianwen MaaS · دولي (maas.qwencloudapi.com)</string>
     <string name="dash_region_custom">مخصص</string>
     <string name="label_dash_custom_endpoint">نقطة نهاية مخصصة</string>
+    <string name="label_dash_workspace_id">معرّف مساحة عمل Bailian (اختياري)</string>
 
     <!-- DashScope language options -->
     <string name="dash_lang_zh">الصينية (zh)</string>

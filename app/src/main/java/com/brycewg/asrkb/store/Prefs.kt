@@ -1254,6 +1254,18 @@ class Prefs(context: Context) {
     // DashScope：自定义请求端点，仅地域为 custom 时参与请求。默认空。
     var dashCustomEndpoint: String by stringPref(KEY_DASH_CUSTOM_ENDPOINT, "")
 
+    // DashScope：百炼 Workspace ID（可选；仅百炼/自定义端点发送）。默认空表示使用 API Key 的默认工作空间。
+    var dashWorkspaceId: String by stringPref(KEY_DASH_WORKSPACE_ID, "")
+
+    /** 当前端点实际应发送的 Workspace ID；千问 MaaS 端点不发送（UI 中该字段隐藏）。 */
+    fun getEffectiveDashWorkspaceId(): String = if (
+        DashScopePrefsCompat.isWorkspaceIdVisible(dashRegion)
+    ) {
+        DashScopePrefsCompat.normalizeDashWorkspaceId(dashWorkspaceId)
+    } else {
+        ""
+    }
+
     fun getDashHttpBaseUrl(): String = DashScopePrefsCompat.getDashHttpBaseUrl(dashRegion, dashCustomEndpoint)
 
     fun getDashCompatibleModeChatEndpoint(): String = DashScopePrefsCompat.getDashCompatibleModeChatEndpoint(

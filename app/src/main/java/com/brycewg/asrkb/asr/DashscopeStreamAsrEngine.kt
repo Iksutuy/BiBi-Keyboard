@@ -163,11 +163,16 @@ class DashscopeStreamAsrEngine(
             requestStructure = "SDK WebSocket session; config=modalities, turn_detection, transcription; audio=base64 pcm frames"
         )
 
-        val param = OmniRealtimeParam.builder()
+        val apiKey = DashScopePrefsCompat.normalizeDashApiKey(prefs.dashApiKey)
+        val workspaceId = prefs.getEffectiveDashWorkspaceId()
+        val paramBuilder = OmniRealtimeParam.builder()
             .model(model)
-            .apikey(prefs.dashApiKey)
+            .apikey(apiKey)
             .url(wsUrl)
-            .build()
+        if (workspaceId.isNotEmpty()) {
+            paramBuilder.workspace(workspaceId)
+        }
+        val param = paramBuilder.build()
 
         val transcriptionParam = OmniRealtimeTranscriptionParam()
         transcriptionParam.setInputSampleRate(sampleRate)
@@ -314,6 +319,8 @@ class DashscopeStreamAsrEngine(
     private fun startRecognitionStreaming(model: String) {
         // Fun-ASR 与 Qwen-Audio 3.x 使用 Recognition SDK 和 inference endpoint。
         val wsUrl = prefs.getDashWebsocketInferenceUrl()
+        val apiKey = DashScopePrefsCompat.normalizeDashApiKey(prefs.dashApiKey)
+        val workspaceId = prefs.getEffectiveDashWorkspaceId()
         prepareApiLog(
             wsUrl = wsUrl,
             model = model,
@@ -327,17 +334,19 @@ class DashscopeStreamAsrEngine(
 
         val param = buildDashRecognitionParam(
             model = model,
-            apiKey = prefs.dashApiKey,
+            apiKey = apiKey,
             sampleRate = sampleRate,
             languages = prefs.getDashLanguages(),
             keepDialect = prefs.dashKeepDialect,
-            disfluencyRemoval = prefs.dashAutoPolish
+            disfluencyRemoval = prefs.dashAutoPolish,
+            workspaceId = workspaceId
         )
         val reuseKey = DashscopeRecognitionReuseKey(
             wsUrl = wsUrl,
-            apiKey = prefs.dashApiKey,
+            apiKey = apiKey,
             model = model,
-            sampleRate = sampleRate
+            sampleRate = sampleRate,
+            workspaceId = workspaceId
         )
         recognitionReuseKey = reuseKey
         recognitionTaskSucceeded.set(false)
@@ -820,13 +829,19 @@ internal fun buildDashRecognitionParam(
     sampleRate: Int,
     languages: List<String>,
     keepDialect: Boolean = false,
-    disfluencyRemoval: Boolean = true
+    disfluencyRemoval: Boolean = true,
+    workspaceId: String = ""
 ): RecognitionParam {
+    val normalizedApiKey = DashScopePrefsCompat.normalizeDashApiKey(apiKey)
+    val normalizedWorkspaceId = DashScopePrefsCompat.normalizeDashWorkspaceId(workspaceId)
     val builder = RecognitionParam.builder()
         .model(model)
-        .apiKey(apiKey)
+        .apiKey(normalizedApiKey)
         .format("pcm")
         .sampleRate(sampleRate)
+    if (normalizedWorkspaceId.isNotEmpty()) {
+        builder.workspace(normalizedWorkspaceId)
+    }
     val normalized = DashScopePrefsCompat.normalizeDashAsrModel(model)
     // message 不支持 language_hints；其余 Recognition 流式按模型能力传。
     if (!DashScopePrefsCompat.isQwenAudio31MessageModel(normalized)) {

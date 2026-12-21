@@ -35,13 +35,60 @@ class DashScopePrefsCompatTest {
     @Test
     fun multimodalGenerationEndpointUsesDashScopeRegionBaseUrl() {
         assertEquals(
-            "https://maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+            "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
             DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("cn")
         )
         assertEquals(
-            "https://maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation",
+            "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
             DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("intl")
         )
+        assertEquals(
+            "https://maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+            DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("qianwen_cn")
+        )
+        assertEquals(
+            "https://maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation",
+            DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("qianwen_intl")
+        )
+    }
+
+    @Test
+    fun websocketEndpointsCoverBailianQianwenAndCustomSchemes() {
+        assertEquals(
+            "wss://dashscope.aliyuncs.com/api-ws/v1/inference",
+            DashScopePrefsCompat.getDashWebsocketInferenceUrl("cn")
+        )
+        assertEquals(
+            "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime",
+            DashScopePrefsCompat.getDashWebsocketRealtimeUrl("intl")
+        )
+        assertEquals(
+            "wss://maas.qianwenaiapi.com/api-ws/v1/inference",
+            DashScopePrefsCompat.getDashWebsocketInferenceUrl("qianwen_cn")
+        )
+        assertEquals(
+            "wss://maas.qwencloudapi.com/api-ws/v1/realtime",
+            DashScopePrefsCompat.getDashWebsocketRealtimeUrl("qianwen_intl")
+        )
+        assertEquals(
+            "ws://127.0.0.1:8080/api-ws/v1/inference",
+            DashScopePrefsCompat.getDashWebsocketInferenceUrl("custom", "http://127.0.0.1:8080")
+        )
+        assertEquals(
+            "wss://proxy.example.com/api-ws/v1/realtime",
+            DashScopePrefsCompat.getDashWebsocketRealtimeUrl("custom", "https://proxy.example.com/ignored/path?q=1")
+        )
+    }
+
+    @Test
+    fun workspaceIdVisibilityAndNormalization() {
+        assertEquals(false, DashScopePrefsCompat.isWorkspaceIdVisible("qianwen_cn"))
+        assertEquals(false, DashScopePrefsCompat.isWorkspaceIdVisible("qianwen_intl"))
+        assertEquals(true, DashScopePrefsCompat.isWorkspaceIdVisible("cn"))
+        assertEquals(true, DashScopePrefsCompat.isWorkspaceIdVisible("intl"))
+        assertEquals(true, DashScopePrefsCompat.isWorkspaceIdVisible("custom"))
+        assertEquals("sk-test", DashScopePrefsCompat.normalizeDashApiKey("  sk-test\r\n"))
+        assertEquals("ws-123", DashScopePrefsCompat.normalizeDashWorkspaceId("  ws-123\n"))
     }
 
     @Test

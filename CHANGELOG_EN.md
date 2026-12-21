@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+
+- **Alibaba Qianwen / Bailian streaming endpoint:** `cn` / `intl` now resolve to Alibaba Cloud Bailian (`dashscope.aliyuncs.com` / `dashscope-intl.aliyuncs.com`); the default mainland endpoint is Bailian again, fixing streaming ASR failures on the Qianwen MaaS gateway. Qianwen MaaS remains selectable as an explicit option.
+- **Workspace-scoped recognition:** streaming Recognition (`qwen-audio-3.1-asr-flash-streaming` etc.), Omni Realtime and file-based recognition now send the Bailian Workspace ID (`X-DashScope-WorkSpace` / SDK `workspace`). The connection-reuse key includes the workspace so connections are never reused across workspaces (`Model.AccessDenied`).
+- **Request hygiene:** API keys and Workspace IDs are trimmed; custom `http://` endpoints now map to `ws://` instead of being upgraded to `wss://`.
+
+### Features
+
+- **Bailian endpoint + Workspace ID:** the request-endpoint picker now offers Alibaba Cloud Bailian (Mainland China / International), and an optional Bailian Workspace ID field is available for Bailian and custom endpoints.
+
 ## v4.7.1-sui.3 (2026-12-20)
 
 ### Bug Fixes

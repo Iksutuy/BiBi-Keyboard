@@ -13,11 +13,22 @@ internal object DashScopePrefsCompat {
 
     const val DASH_REGION_CN = "cn"
     const val DASH_REGION_INTL = "intl"
+    const val DASH_REGION_QWEN_CN = "qianwen_cn"
+    const val DASH_REGION_QWEN_INTL = "qianwen_intl"
     const val DASH_REGION_CUSTOM = "custom"
 
-    /** 中国大陆主机，不含路径。 */
-    const val DASH_HTTP_ORIGIN_CN = "https://maas.qianwenaiapi.com"
-    const val DASH_HTTP_ORIGIN_INTL = "https://maas.qwencloudapi.com"
+    /**
+     * 阿里云百炼（DashScope）中国大陆主机，不含路径。
+     *
+     * 这是 `cn` / `intl` 的默认语义，也是旧版本（v4.5.1 之前）`cn` / `intl`
+     * 的本义；百炼 Workspace ID 通过 `X-DashScope-WorkSpace` / SDK `workspace` 传递。
+     */
+    const val DASH_HTTP_ORIGIN_CN = "https://dashscope.aliyuncs.com"
+    const val DASH_HTTP_ORIGIN_INTL = "https://dashscope-intl.aliyuncs.com"
+
+    /** 千问 MaaS 主机（v4.5.1 引入的新入口），保留为显式可选项。 */
+    const val DASH_HTTP_ORIGIN_QWEN_CN = "https://maas.qianwenaiapi.com"
+    const val DASH_HTTP_ORIGIN_QWEN_INTL = "https://maas.qwencloudapi.com"
 
     private const val HTTP_API_V1_PATH = "/api/v1"
     private const val COMPATIBLE_CHAT_PATH = "/compatible-mode/v1/chat/completions"
@@ -51,11 +62,25 @@ internal object DashScopePrefsCompat {
     fun getDashWebsocketInferenceUrl(dashRegion: String, customEndpoint: String = ""): String = toDashWebsocketOrigin(resolveDashHttpOrigin(dashRegion, customEndpoint)) + WS_INFERENCE_PATH
 
     fun resolveDashHttpOrigin(dashRegion: String, customEndpoint: String = ""): String = when {
+        dashRegion.equals(DASH_REGION_QWEN_CN, ignoreCase = true) -> DASH_HTTP_ORIGIN_QWEN_CN
+        dashRegion.equals(DASH_REGION_QWEN_INTL, ignoreCase = true) -> DASH_HTTP_ORIGIN_QWEN_INTL
         dashRegion.equals(DASH_REGION_INTL, ignoreCase = true) -> DASH_HTTP_ORIGIN_INTL
         dashRegion.equals(DASH_REGION_CUSTOM, ignoreCase = true) ->
             normalizeDashCustomHttpOrigin(customEndpoint) ?: customEndpoint
         else -> DASH_HTTP_ORIGIN_CN
     }
+
+    /** 百炼与自定义端点支持 Workspace ID；千问 MaaS 暂不暴露该字段。 */
+    fun isWorkspaceIdVisible(dashRegion: String): Boolean = when {
+        dashRegion.equals(DASH_REGION_QWEN_CN, ignoreCase = true) -> false
+        dashRegion.equals(DASH_REGION_QWEN_INTL, ignoreCase = true) -> false
+        else -> true
+    }
+
+    /** 去掉复制 API Key / Workspace ID 时常见的首尾空白与换行。 */
+    fun normalizeDashApiKey(raw: String): String = raw.trim()
+
+    fun normalizeDashWorkspaceId(raw: String): String = raw.trim()
 
     /**
      * 收成「协议 + 主机」：去掉路径、query、fragment 和末尾斜杠。
@@ -74,8 +99,10 @@ internal object DashScopePrefsCompat {
     }
 
     private fun toDashWebsocketOrigin(httpOrigin: String): String = when {
-        httpOrigin.startsWith("https://") -> "wss://" + httpOrigin.removePrefix("https://")
-        httpOrigin.startsWith("http://") -> "wss://" + httpOrigin.removePrefix("http://")
+        httpOrigin.startsWith("https://", ignoreCase = true) ->
+            "wss://" + httpOrigin.substring("https://".length)
+        httpOrigin.startsWith("http://", ignoreCase = true) ->
+            "ws://" + httpOrigin.substring("http://".length)
         else -> httpOrigin
     }
 

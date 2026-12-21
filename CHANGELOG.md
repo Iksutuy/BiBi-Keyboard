@@ -1,5 +1,17 @@
 # 更新日志 / Changelog
 
+## Unreleased
+
+### 问题修复
+
+- **阿里千问/百炼流式语音端点**：`cn` / `intl` 恢复为阿里云百炼 `dashscope.aliyuncs.com` / `dashscope-intl.aliyuncs.com`（默认中国大陆直接使用百炼，修复千问 MaaS 端点流式识别失败/不兼容）；原「千问 MaaS」入口保留为显式选项。
+- **Workspace 绑定识别**：`qwen-audio-3.1-asr-flash-streaming` 等模型的流式 Recognition、Omni Realtime 以及非流式文件识别现在都会携带百炼 Workspace ID（`X-DashScope-WorkSpace` / SDK `workspace`）；连接复用键也区分不同 Workspace，避免跨工作空间复用连接导致 `Model.AccessDenied`。
+- **请求细节**：API Key 与 Workspace ID 自动去除首尾空白/换行；自定义端点 `http://` 正确转换为 `ws://`（不再错误升级为 `wss://`）。
+
+### 新增功能
+
+- **百炼端点与 Workspace ID**：设置 → 阿里千问 → 请求端点新增「阿里云百炼 · 中国大陆 / 国际」，并新增可选「百炼 Workspace ID」输入框；自定义端点同样支持填写。
+
 ## v4.7.1-sui.3 (2026-12-20)
 
 ### 问题修复

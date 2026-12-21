@@ -154,6 +154,9 @@ internal fun AsrSettingsRouteContent(
                             onCustomEndpointChange = onlineState.onDashCustomEndpointChange,
                             customEndpointVisible =
                             normalizeDashRegion(onlineState.dashRegion) == DashScopePrefsCompat.DASH_REGION_CUSTOM,
+                            workspaceId = onlineState.dashWorkspaceId,
+                            onWorkspaceIdChange = onlineState.onDashWorkspaceIdChange,
+                            workspaceVisible = DashScopePrefsCompat.isWorkspaceIdVisible(onlineState.dashRegion),
                             onOpenGuide = {
                                 onOpenUrl(AsrGuideDocs.section(context, "alibaba-qwen"))
                             },
@@ -380,7 +383,8 @@ private fun currentAsrVendorPrimaryItemCount(
         keepDialectVisible = isDashKeepDialectSupported(onlineState.dashModel),
         autoPolishVisible = isDashAutoPolishSupported(onlineState.dashModel),
         customEndpointVisible =
-        normalizeDashRegion(onlineState.dashRegion) == DashScopePrefsCompat.DASH_REGION_CUSTOM
+        normalizeDashRegion(onlineState.dashRegion) == DashScopePrefsCompat.DASH_REGION_CUSTOM,
+        workspaceVisible = DashScopePrefsCompat.isWorkspaceIdVisible(onlineState.dashRegion)
     )
 
     AsrVendor.Tencent -> tencentPrimaryItemCount(
