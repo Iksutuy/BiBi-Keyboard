@@ -1,5 +1,7 @@
 # BiBi-Keyboard fork — 开发交接与知识库
 
+> **2026-12-21 更新**：最新发布已到 **`v4.7.1-sui.4`**（`versionCode=184`）：百炼恢复为默认 `cn`/`intl` 端点、新增可选 Workspace ID、修复 `/api-ws` 流式调用（PR #7–#9，GitHub Actions 测试签名 CI 构建）。当前 `origin/main` 以 `git log origin/main` 为准；本文第 2/5 节中的 `v4.7.1-sui.3` 状态为当时快照，最新校验信息见 `D:\Project\dist\README.txt` 与 Release Notes。
+
 > 最后更新：2026-12-21（Asia/Shanghai）
 > 适用仓库：`D:\Project\BiBi-Keyboard`（`Iksutuy/BiBi-Keyboard`）
 > 配套仓库：`D:\Project\fcitx5-android-bibi-keyboard`（Fcitx fork，最新 `v0.4.0`）
