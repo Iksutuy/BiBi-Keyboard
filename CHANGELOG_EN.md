@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v4.7.1-sui.4 (2026-12-21)
 
 ### Bug Fixes
 
