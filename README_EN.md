@@ -55,6 +55,8 @@ This is the test branch maintained at [Iksutuy/BiBi-Keyboard](https://github.com
 
 Scope: Android 8.0+ (test builds are primarily 64-bit ARM); test APKs use the same test signing certificate as earlier builds and install over them. This fork does **not** change the default speech recognition service, the AIDL protocol, or existing upstream features. Full changes, verification and known limitations: [CHANGELOG_EN.md](CHANGELOG_EN.md), [v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) and [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3). P2 lifecycle paths still require manual device verification.
 
+Developer handoff / knowledge base: [FORK_KNOWLEDGE_BASE.md](FORK_KNOWLEDGE_BASE.md); upstream audit and sync playbook: [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md).
+
 ## 📱 UI Showcase
 
 <div align="center">
