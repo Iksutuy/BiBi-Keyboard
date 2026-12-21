@@ -55,6 +55,8 @@
 
 适用范围：Android 8.0+（测试版主要面向 64 位 ARM）；测试包使用与旧版一致的测试签名，可覆盖安装。本 fork **不修改**默认语音识别服务、AIDL 协议和上游既有功能；详细改动、验证与已知限制见 [CHANGELOG.md](CHANGELOG.md)、[v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) 与 [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3)。P2 生命周期分支仍需真机验证。
 
+开发交接/知识库：[FORK_KNOWLEDGE_BASE.md](FORK_KNOWLEDGE_BASE.md)；上游审计与同步手册：[UPSTREAM_SYNC.md](UPSTREAM_SYNC.md)。
+
 ## 📱 界面预览
 
 <div align="center">
