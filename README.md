@@ -137,6 +137,8 @@
 
 > 完整配置步骤请参阅 [ASR 供应商配置教程](https://bibi.brycewg.com/docs/getting-started/asr-providers.html)。
 
+> **阿里千问 / 百炼端点**：设置 → 阿里千问 → 请求端点默认使用「阿里云百炼 · 中国大陆」（`dashscope.aliyuncs.com`），可切换国际或显式选择「千问 MaaS」；使用百炼时可在同一页面填写可选的 **Workspace ID**（留空则使用 API Key 的默认工作空间）。旧版本保存的 `cn` / `intl` 会直接使用百炼端点，`qianwen_cn` / `qianwen_intl` 对应千问 MaaS。
+
 </details>
 
 ## 🚀 快速开始

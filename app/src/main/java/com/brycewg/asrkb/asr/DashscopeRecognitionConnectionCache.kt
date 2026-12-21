@@ -17,7 +17,8 @@ internal data class DashscopeRecognitionReuseKey(
     val wsUrl: String,
     val apiKey: String,
     val model: String,
-    val sampleRate: Int
+    val sampleRate: Int,
+    val workspaceId: String = ""
 )
 
 internal object DashscopeRecognitionConnectionCache {

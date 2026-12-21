@@ -74,7 +74,8 @@ internal object PrefsAsrVendorFields {
             VendorField.boolean(KEY_DASH_KEEP_DIALECT, default = false),
             VendorField.boolean(KEY_DASH_AUTO_POLISH, default = true),
             VendorField(KEY_DASH_REGION, default = "cn"),
-            VendorField.endpoint(KEY_DASH_CUSTOM_ENDPOINT)
+            VendorField.endpoint(KEY_DASH_CUSTOM_ENDPOINT),
+            VendorField(KEY_DASH_WORKSPACE_ID)
         ),
         AsrVendor.Gemini to listOf(
             VendorField.endpoint(KEY_GEM_ENDPOINT, required = true, default = Prefs.DEFAULT_GEM_ENDPOINT),

@@ -137,6 +137,8 @@ BiBi Keyboard unifies cloud APIs, on-device inference models, and post-processin
 
 > For full setup steps, see the [ASR Provider Setup Guide](https://bibi.brycewg.com/docs/en/getting-started/asr-providers.html).
 
+> **Alibaba Qianwen / Bailian endpoints:** the request endpoint defaults to **Alibaba Cloud Bailian · Mainland China** (`dashscope.aliyuncs.com`); you can switch to Bailian International or explicitly select Qianwen MaaS. An optional **Bailian Workspace ID** field is available on the same page (leave empty to use the API key's default workspace). Legacy `cn` / `intl` values now map to Bailian, while `qianwen_cn` / `qianwen_intl` select Qianwen MaaS.
+
 </details>
 
 ## 🚀 Quick Start

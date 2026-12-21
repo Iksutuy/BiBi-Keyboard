@@ -49,6 +49,8 @@ internal data class AsrOnlineSettingsRouteState(
     val onDashRegionChange: (String) -> Unit,
     val dashCustomEndpoint: String,
     val onDashCustomEndpointChange: (String) -> Unit,
+    val dashWorkspaceId: String,
+    val onDashWorkspaceIdChange: (String) -> Unit,
     val sfFreeAsrEnabled: Boolean,
     val onSfFreeAsrEnabledChange: (Boolean) -> Unit,
     val sfFreeAsrModel: String,

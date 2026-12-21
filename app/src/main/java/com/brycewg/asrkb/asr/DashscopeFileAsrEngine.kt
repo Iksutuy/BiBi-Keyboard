@@ -142,7 +142,7 @@ class DashscopeFileAsrEngine(
                     disfluencyRemoval = prefs.dashAutoPolish
                 )
             }
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(prefs.getDashMultimodalGenerationEndpoint())
                 .tag(
                     ApiLogMeta::class.java,
@@ -153,11 +153,18 @@ class DashscopeFileAsrEngine(
                         requestStructure = "json object keys=model,input,parameters; messages=input_audio; parameters=format,sample_rate,language_hints?,keep_dialect?,disfluency_removal_enabled?"
                     )
                 )
-                .addHeader("Authorization", "Bearer ${prefs.dashApiKey}")
+                .addHeader(
+                    "Authorization",
+                    "Bearer ${DashScopePrefsCompat.normalizeDashApiKey(prefs.dashApiKey)}"
+                )
                 .addHeader("Content-Type", "application/json; charset=utf-8")
                 .addHeader("X-DashScope-SSE", "disable")
                 .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
+            val workspaceId = prefs.getEffectiveDashWorkspaceId()
+            if (workspaceId.isNotEmpty()) {
+                requestBuilder.addHeader("X-DashScope-WorkSpace", workspaceId)
+            }
+            val request = requestBuilder.build()
 
             val t0 = System.nanoTime()
             val response = http.newCall(request).execute()
@@ -191,7 +198,7 @@ class DashscopeFileAsrEngine(
                 context.getString(R.string.prompt_default_sf_omni)
             }
             val body = buildDashOmniRequestBody(model, base64Audio, audio, prompt)
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(prefs.getDashCompatibleModeChatEndpoint())
                 .tag(
                     ApiLogMeta::class.java,
@@ -202,10 +209,17 @@ class DashscopeFileAsrEngine(
                         requestStructure = "json object keys=input, model, parameters"
                     )
                 )
-                .addHeader("Authorization", "Bearer ${prefs.dashApiKey}")
+                .addHeader(
+                    "Authorization",
+                    "Bearer ${DashScopePrefsCompat.normalizeDashApiKey(prefs.dashApiKey)}"
+                )
                 .addHeader("Content-Type", "application/json; charset=utf-8")
                 .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
+            val workspaceId = prefs.getEffectiveDashWorkspaceId()
+            if (workspaceId.isNotEmpty()) {
+                requestBuilder.addHeader("X-DashScope-WorkSpace", workspaceId)
+            }
+            val request = requestBuilder.build()
 
             val t0 = System.nanoTime()
             val response = http.newCall(request).execute()

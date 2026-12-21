@@ -43,6 +43,7 @@ internal class AsrOnlineSettingsFields(
     var dashAutoPolish by mutableStateOf(prefs.dashAutoPolish)
     var dashRegion by mutableStateOf(normalizeDashRegion(prefs.dashRegion))
     var dashCustomEndpoint by mutableStateOf(prefs.dashCustomEndpoint)
+    var dashWorkspaceId by mutableStateOf(prefs.dashWorkspaceId)
     var sfFreeAsrEnabled by mutableStateOf(prefs.sfFreeAsrEnabled)
     var sfFreeAsrModel by mutableStateOf(displaySfFreeAsrModel(prefs))
     var sfApiKey by mutableStateOf(prefs.sfApiKey)
@@ -132,6 +133,7 @@ internal class AsrOnlineSettingsFields(
         dashAutoPolish = prefs.dashAutoPolish
         dashRegion = normalizeDashRegion(prefs.dashRegion)
         dashCustomEndpoint = prefs.dashCustomEndpoint
+        dashWorkspaceId = prefs.dashWorkspaceId
         sfFreeAsrEnabled = prefs.sfFreeAsrEnabled
         sfFreeAsrModel = displaySfFreeAsrModel(prefs)
         sfApiKey = prefs.sfApiKey
@@ -349,6 +351,11 @@ internal class AsrOnlineSettingsFields(
         onDashCustomEndpointChange = { value ->
             dashCustomEndpoint = value
             prefs.dashCustomEndpoint = value
+        },
+        dashWorkspaceId = dashWorkspaceId,
+        onDashWorkspaceIdChange = { value ->
+            dashWorkspaceId = value
+            prefs.dashWorkspaceId = value
         },
         sfFreeAsrEnabled = sfFreeAsrEnabled,
         onSfFreeAsrEnabledChange = { checked ->

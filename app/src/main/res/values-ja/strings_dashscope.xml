@@ -27,10 +27,13 @@
     <string name="label_dash_fun_asr">Fun-ASR モデルを使用（fun-asr-realtime）</string>
     <string name="dash_lang_auto">自動識別）</string>
     <string name="label_dash_region">エンドポイント</string>
-    <string name="dash_region_cn">中国本土（maas.qianwenaiapi.com）</string>
-    <string name="dash_region_intl">国際（maas.qwencloudapi.com）</string>
+    <string name="dash_region_cn">Alibaba Cloud Bailian · 中国本土（dashscope.aliyuncs.com）</string>
+    <string name="dash_region_intl">Alibaba Cloud Bailian · 国際（dashscope-intl.aliyuncs.com）</string>
+    <string name="dash_region_qianwen_cn">Qianwen MaaS · 中国本土（maas.qianwenaiapi.com）</string>
+    <string name="dash_region_qianwen_intl">Qianwen MaaS · 国際（maas.qwencloudapi.com）</string>
     <string name="dash_region_custom">カスタム</string>
     <string name="label_dash_custom_endpoint">カスタムエンドポイント</string>
+    <string name="label_dash_workspace_id">Bailian Workspace ID（任意）</string>
 
     <!-- DashScope language options -->
     <string name="dash_lang_zh">中国語（zh）</string>

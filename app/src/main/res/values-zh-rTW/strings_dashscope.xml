@@ -27,10 +27,13 @@
     <string name="label_dash_fun_asr">使用 Fun-ASR 模型進行識別（fun-asr-realtime）</string>
     <string name="dash_lang_auto">自動識別</string>
     <string name="label_dash_region">請求端點</string>
-    <string name="dash_region_cn">中國大陸（maas.qianwenaiapi.com）</string>
-    <string name="dash_region_intl">國際（maas.qwencloudapi.com）</string>
+    <string name="dash_region_cn">阿里雲百煉 · 中國大陸（dashscope.aliyuncs.com）</string>
+    <string name="dash_region_intl">阿里雲百煉 · 國際（dashscope-intl.aliyuncs.com）</string>
+    <string name="dash_region_qianwen_cn">千問 MaaS · 中國大陸（maas.qianwenaiapi.com）</string>
+    <string name="dash_region_qianwen_intl">千問 MaaS · 國際（maas.qwencloudapi.com）</string>
     <string name="dash_region_custom">自訂</string>
     <string name="label_dash_custom_endpoint">自訂端點</string>
+    <string name="label_dash_workspace_id">百煉 Workspace ID（可選）</string>
 
     <!-- DashScope language options -->
     <string name="dash_lang_zh">中文 (zh)</string>
