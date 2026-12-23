@@ -47,7 +47,7 @@
 
 ## 🩹 이 포크가 해결하는 문제점
 
-이 저장소는 [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard)에서 유지 관리하는 테스트 브랜치입니다(현재 테스트 빌드는 `4.7.1-sui.4`이며, 업스트림 `4.7.1`과 이후 미출시 업스트림 커밋을 기반으로 합니다). 업스트림 BiBi Keyboard의 기능과 기본 동작을 유지하면서, BiBi + Fcitx5-Android(小企鹅) / 외부 SpeechRecognizer 조합을 실기기에서 사용할 때 가장 자주 겪는 세 가지 문제점에 대한 대응을 강화했습니다:
+이 저장소는 [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard)에서 유지 관리하는 테스트 브랜치입니다(현재 테스트 빌드는 `4.7.1-sui.4`이며, 업스트림 `4.7.2` 변경 사항을 반영했습니다). 업스트림 BiBi Keyboard의 기능과 기본 동작을 유지하면서, BiBi + Fcitx5-Android(小企鹅) / 외부 SpeechRecognizer 조합을 실기기에서 사용할 때 가장 자주 겪는 세 가지 문제점에 대한 대응을 강화했습니다:
 
 1. **백그라운드 음성이 시스템에 의해 무음 처리되어 스페이스 키를 길게 눌러도 파형이 없고 인식 결과도 나오지 않음**: BiBi가 백그라운드로 내려가 idle 상태가 되면 Android/MIUI가 while-in-use `RECORD_AUDIO` AppOps 정책에 따라 `AudioRecord`를 무음 처리합니다(로그에서 흔히 `App op 27 missing`, `AudioRecordImpl mute`가 보입니다). 이 포크는 `RecognitionService`가 녹음 전에 `FOREGROUND_SERVICE_TYPE_MICROPHONE` 포그라운드 상태로 전환하도록 했습니다. "Background Keep-Alive" 또는 "Enhanced keep-alive"가 켜져 있는 동안에는 이 포그라운드 상태가 세션을 넘어 유지되며, 꺼져 있으면 세션 단위로 해제됩니다. 함께 제공되는 Fcitx 포크도 SpeechRecognizer가 준비되었지만 유효한 오디오가 없을 때 AIDL 녹음으로 자동 폴백합니다.
 2. **SUI 사용자가 "Enhanced keep-alive"를 사용할 수 없었음**: SUI는 관리자 앱이 없는 Magisk 모듈이므로 Porter의 Shizuku 백엔드가 "Porter / Shizuku를 사용할 수 없고 root도 감지되지 않음"이라고 잘못 보고합니다. 이 포크는 Shizuku API를 통해 SUI에 직접 연결합니다. SUI에서 이 앱에 shell 권한을 부여하면 백그라운드 설정 실행, 포그라운드 킵얼라이브 서비스 시작, 그리고 특권 워치독을 SUI 사용자 서비스로 바인딩할 수 있습니다. SUI를 사용할 수 있으면 SUI를 우선하므로, Magisk `su`도 설치된 기기가 실수로 root 경로를 타지 않습니다.

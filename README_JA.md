@@ -47,7 +47,7 @@
 
 ## 🩹 このフォークが解決する課題
 
-これは [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) で保守しているテストブランチです（現在のテストビルドは `4.7.1-sui.4`、アップストリーム `4.7.1` とその後の未リリースのコミットをベースにしています）。BiBi Keyboard の機能とデフォルトの動作を維持しつつ、BiBi + Fcitx5-Android（小企鹅）/ 外部 SpeechRecognizer の実機での利用時に最もよく見られる 3 つの課題への対策を強化しています：
+これは [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) で保守しているテストブランチです（現在のテストビルドは `4.7.1-sui.4`、アップストリーム `4.7.2` の変更を取り込んでいます）。BiBi Keyboard の機能とデフォルトの動作を維持しつつ、BiBi + Fcitx5-Android（小企鹅）/ 外部 SpeechRecognizer の実機での利用時に最もよく見られる 3 つの課題への対策を強化しています：
 
 1. **バックグラウンドの音声がシステムに無音化され、スペースキーを長押ししても波形が出ず認識結果も得られない**：BiBi がバックグラウンドに移って idle 状態になると、Android/MIUI は while-in-use の `RECORD_AUDIO` AppOps ポリシーに従って `AudioRecord` を無音化します（ログでは `App op 27 missing`、`AudioRecordImpl mute` がよく見られます）。このフォークでは、`RecognitionService` が録音前に `FOREGROUND_SERVICE_TYPE_MICROPHONE` のフォアグラウンド状態へ入るようにしています。「バックグラウンド保活」または「強化キープアライブ」が有効な間はセッションをまたいでこのフォアグラウンド状態を維持し、無効な場合はセッション単位で解除します。連携する Fcitx フォークも、SpeechRecognizer がレディ状態なのに有効な音声が得られない場合に AIDL 録音へ自動的にフォールバックします。
 2. **SUI ユーザーが強化キープアライブを利用できなかった**：SUI はマネージャーアプリを持たない Magisk モジュールであるため、Porter の Shizuku バックエンドは「Porter / Shizuku が利用できず、root も検出されません」と誤って報告します。このフォークは Shizuku API を通じて SUI に直接接続します。SUI で本アプリに shell 権限を付与すると、バックグラウンド設定の実行、フォアグラウンド保活サービスの起動、および特権ウォッチドッグの SUI ユーザーサービスとしてのバインドが可能になります。SUI が利用可能な場合は SUI を優先するため、Magisk の `su` も導入されている端末が誤って root 経路へ進むことはありません。
