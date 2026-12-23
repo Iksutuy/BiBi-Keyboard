@@ -75,6 +75,17 @@
   <string name="settings_theme_mode_system">اتباع النظام</string>
   <string name="settings_theme_mode_light">فاتح</string>
   <string name="settings_theme_mode_dark">داكن</string>
+  <string name="settings_top_bar_blur">تمويه الشريط العلوي</string>
+  <string name="settings_top_bar_blur_off">إيقاف</string>
+  <string name="settings_top_bar_blur_frosted">زجاج مصنفر</string>
+  <string name="settings_top_bar_blur_progressive">تمويه تدريجي</string>
+  <string name="settings_floating_bottom_bar">شريط سفلي عائم</string>
+  <string name="settings_predictive_back">إيماءة الرجوع التنبؤية</string>
+  <string name="settings_swipe_back">إيماءة الرجوع بالسحب</string>
+  <string name="settings_page_scale">مقياس الواجهة</string>
+  <string name="settings_page_scale_value">%d%%</string>
+  <string name="settings_page_scale_dialog_label">نسبة المقياس (%)</string>
+  <string name="settings_page_scale_range">النطاق: 80%–120%</string>
   <string name="settings_app_icon_style">نمط أيقونة التطبيق</string>
   <string name="settings_app_icon_style_summary">يغيّر أيقونة سطح المكتب؛ يُطبَّق مع إعداد لون الخلفية</string>
   <string name="settings_app_icon_style_classic">كلاسيكي</string>
@@ -435,6 +446,14 @@
   <!-- Hide recent tasks -->
   <string name="feature_hide_recent_tasks_off_desc">بطاقة التطبيق ظاهرة في نظرة المهام الأخيرة.</string>
   <string name="feature_hide_recent_tasks_on_desc">تُخفى بطاقة التطبيق من المهام الأخيرة لواجهة أنظف. قد يقلّل من قدرة إبقاء التطبيق في الخلفية.</string>
+
+  <!-- مظهر واجهة التطبيق والإيماءات -->
+  <string name="feature_settings_floating_bottom_bar_off_desc">تستخدم الصفحة الرئيسية للإعدادات شريط التنقل السفلي الثابت المعتاد.</string>
+  <string name="feature_settings_floating_bottom_bar_on_desc">يتحول شريط التنقل السفلي في الصفحة الرئيسية للإعدادات إلى كبسولة عائمة مع ترك مسافة عن حواف الشاشة.</string>
+  <string name="feature_settings_predictive_back_off_desc">يستخدم الرجوع انتقالًا قياسيًا بدون حركة الرجوع التنبؤية. يُفعّل التغيير بعد إعادة تشغيل التطبيق.</string>
+  <string name="feature_settings_predictive_back_on_desc">يستخدم حركة إيماءة الرجوع التنبؤية في Android عند دعمها. يُفعّل التغيير بعد إعادة تشغيل التطبيق.</string>
+  <string name="feature_settings_swipe_back_off_desc">يمكنك الرجوع فقط باستخدام إيماءة الرجوع الخاصة بالنظام أو زر الرجوع.</string>
+  <string name="feature_settings_swipe_back_on_desc">اسحب إلى اليمين من أي مكان في صفحات الإعدادات الفرعية للرجوع. تحتفظ التمرير العمودي وأشرطة التمرير وعناصر التحكم الأفقية بالأولوية.</string>
 
   <!-- Duck media on record -->
   <string name="feature_duck_media_on_record_off_desc">لا يطلب التطبيق من التطبيقات الأخرى خفض الصوت أو الإيقاف أثناء التسجيل، فقد يلتقط الميكروفون صوت الوسائط.</string>

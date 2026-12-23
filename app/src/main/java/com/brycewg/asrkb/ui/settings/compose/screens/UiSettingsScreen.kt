@@ -31,7 +31,10 @@ fun UiSettingsScreen(
     onBack: () -> Unit,
     onOpenKeyboardLayout: () -> Unit,
     onSetUiMode: (BibiUiMode) -> Unit,
-    onSetThemeMode: (String) -> Unit
+    onSetThemeMode: (String) -> Unit,
+    onSetPageScale: (Float) -> Unit,
+    onSetPredictiveBack: (Boolean) -> Unit,
+    onSetSwipeBack: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { Prefs(context) }
@@ -104,6 +107,18 @@ fun UiSettingsScreen(
                     onUiStateChange = { uiState = it },
                     onRefreshState = ::refreshState,
                     onShowExtensionButtonsPicker = onOpenKeyboardLayout,
+                    onApplyExplainedSwitch = ::applyExplainedSwitch
+                )
+            }
+            item("ui_features") {
+                InputUiFeaturesSettingsSection(
+                    uiMode = uiMode,
+                    prefs = prefs,
+                    uiState = uiState,
+                    onSetPageScale = onSetPageScale,
+                    onSetPredictiveBack = onSetPredictiveBack,
+                    onSetSwipeBack = onSetSwipeBack,
+                    onRefreshState = ::refreshState,
                     onApplyExplainedSwitch = ::applyExplainedSwitch
                 )
             }

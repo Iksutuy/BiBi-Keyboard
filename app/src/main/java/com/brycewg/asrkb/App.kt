@@ -18,6 +18,7 @@ import com.brycewg.asrkb.asr.VoxLock
 import com.brycewg.asrkb.store.ApiLogStore
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.store.debug.DebugLogManager
+import com.brycewg.asrkb.ui.PredictiveBackCompat
 import com.brycewg.asrkb.ui.floating.KeepAliveCoordinator
 import com.brycewg.asrkb.ui.floating.SuiPrivilegedBackend
 import com.google.android.material.color.DynamicColors
@@ -65,6 +66,9 @@ class App : Application() {
             Log.w("App", "Failed to apply app locales", t)
             DebugLogManager.logWarning(this, "app", "locale_apply_failed", t)
         }
+
+        // 按用户设置同步系统预测性返回手势开关（Android 14+）
+        PredictiveBackCompat.apply(this, Prefs(this).settingsPredictiveBackEnabled)
 
         // 初始化匿名统计（不影响正常识别流程）
         try {

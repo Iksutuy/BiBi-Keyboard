@@ -6,6 +6,7 @@
 package com.brycewg.asrkb.store
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.util.Log
@@ -553,6 +554,75 @@ class Prefs(context: Context) {
 
                     else -> SETTINGS_THEME_MODE_SYSTEM
                 }
+            )
+        }
+
+    internal enum class TopBarBlurMode(val id: String) {
+        Off("off"),
+        Frosted("frosted"),
+        Progressive("progressive");
+
+        companion object {
+            fun fromId(id: String?): TopBarBlurMode? = entries.firstOrNull { it.id == id }
+        }
+    }
+
+    internal var settingsTopBarBlurMode: TopBarBlurMode
+        get() = TopBarBlurMode.fromId(sp.getString(KEY_SETTINGS_TOP_BAR_BLUR_MODE, null))
+            ?: TopBarBlurMode.Frosted
+        set(value) = sp.edit { putString(KEY_SETTINGS_TOP_BAR_BLUR_MODE, value.id) }
+
+    // 设置首页底部导航栏悬浮胶囊样式
+    var settingsFloatingBottomBarEnabled: Boolean
+        get() = sp.getBoolean(KEY_SETTINGS_FLOATING_BOTTOM_BAR_ENABLED, false)
+        set(value) = sp.edit { putBoolean(KEY_SETTINGS_FLOATING_BOTTOM_BAR_ENABLED, value) }
+
+    internal fun observeSettingsAppearance(onChange: () -> Unit): () -> Unit = observeSettingsPreferences(
+        setOf(
+            KEY_SETTINGS_TOP_BAR_BLUR_MODE,
+            KEY_SETTINGS_FLOATING_BOTTOM_BAR_ENABLED
+        ),
+        onChange
+    )
+
+    internal fun observeSettingsPageScale(onChange: () -> Unit): () -> Unit = observeSettingsPreferences(
+        setOf(KEY_SETTINGS_PAGE_SCALE),
+        onChange
+    )
+
+    private fun observeSettingsPreferences(keys: Set<String>, onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in keys) onChange()
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        return { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    // 预测性返回手势：关闭时使用普通返回，并在启动时同步系统 ApplicationInfo 开关
+    var settingsPredictiveBackEnabled: Boolean
+        get() = sp.getBoolean(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED, true)
+        set(value) = sp.edit { putBoolean(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED, value) }
+
+    // 设置页子页面横移返回手势
+    var settingsSwipeBackEnabled: Boolean
+        get() = sp.getBoolean(KEY_SETTINGS_SWIPE_BACK_ENABLED, true)
+        set(value) = sp.edit { putBoolean(KEY_SETTINGS_SWIPE_BACK_ENABLED, value) }
+
+    internal fun observeSettingsBackGestures(onChange: () -> Unit): () -> Unit = observeSettingsPreferences(
+        setOf(KEY_SETTINGS_PREDICTIVE_BACK_ENABLED, KEY_SETTINGS_SWIPE_BACK_ENABLED),
+        onChange
+    )
+
+    // 全局界面缩放比例（0.8f - 1.2f，默认 1.0f）
+    var settingsPageScale: Float
+        get() = sp.getFloat(KEY_SETTINGS_PAGE_SCALE, DEFAULT_SETTINGS_PAGE_SCALE).coerceIn(
+            SETTINGS_PAGE_SCALE_MIN,
+            SETTINGS_PAGE_SCALE_MAX
+        )
+        set(value) = sp.edit {
+            putFloat(
+                KEY_SETTINGS_PAGE_SCALE,
+                value.coerceIn(SETTINGS_PAGE_SCALE_MIN, SETTINGS_PAGE_SCALE_MAX)
             )
         }
 
@@ -2496,6 +2566,9 @@ class Prefs(context: Context) {
         const val APP_ICON_STYLE_CLASSIC = "classic"
         const val SETTINGS_THEME_MODE_LIGHT = "light"
         const val SETTINGS_THEME_MODE_DARK = "dark"
+        const val SETTINGS_PAGE_SCALE_MIN = 0.8f
+        const val SETTINGS_PAGE_SCALE_MAX = 1.2f
+        const val DEFAULT_SETTINGS_PAGE_SCALE = 1.0f
         const val DEFAULT_KEEP_ALIVE_NOTIFICATION_CLICK_ROUTE = "history"
 
         // 输入/点击触觉反馈等级（兼容旧开关）

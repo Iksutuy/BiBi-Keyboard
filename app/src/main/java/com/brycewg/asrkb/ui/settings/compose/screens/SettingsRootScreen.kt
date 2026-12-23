@@ -7,40 +7,24 @@
 
 package com.brycewg.asrkb.ui.settings.compose.screens
 
-import androidx.activity.ExperimentalActivityApi
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentScope
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.toMutableStateList
 import com.brycewg.asrkb.ui.settings.compose.core.BibiSettingsRoute
 import com.brycewg.asrkb.ui.settings.compose.core.BibiUiMode
 import com.brycewg.asrkb.ui.settings.compose.core.LocalSettingsHighlightTarget
 import com.brycewg.asrkb.ui.settings.compose.core.SettingsActionController
-import com.brycewg.asrkb.ui.settings.compose.core.SettingsMotion
+import com.brycewg.asrkb.ui.settings.compose.core.SettingsNavDisplay
 import com.brycewg.asrkb.ui.settings.compose.state.SettingsHostUiState
+import top.yukonga.miuix.kmp.nav.core.NavKey
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 
-@OptIn(ExperimentalActivityApi::class)
+private data class SettingsNavKey(val route: BibiSettingsRoute, val depth: Int) : NavKey
+
 @Composable
 fun SettingsRootScreen(
     uiState: SettingsHostUiState,
@@ -51,98 +35,65 @@ fun SettingsRootScreen(
     onPopRoute: () -> Boolean,
     onSetUiMode: (BibiUiMode) -> Unit,
     onSetThemeMode: (String) -> Unit,
+    onSetPageScale: (Float) -> Unit,
+    onSetPredictiveBack: (Boolean) -> Unit,
+    onSetSwipeBack: (Boolean) -> Unit,
     actions: SettingsActionController
 ) {
-    val canHandleBack = uiState.backStack.size > 1 || uiState.selectedHomeTab != 0
-    fun handleBack() {
-        if (!onPopRoute() && uiState.selectedHomeTab != 0) {
-            onSelectTab(0)
+    val backStack = remember {
+        uiState.backStack.mapIndexed { depth, route -> SettingsNavKey(route, depth) }.toMutableStateList<NavKey>()
+    }
+    LaunchedEffect(uiState.backStack) {
+        val currentRoutes = backStack.map { (it as SettingsNavKey).route }
+        if (currentRoutes != uiState.backStack) {
+            val commonDepth = currentRoutes.zip(uiState.backStack).takeWhile { (current, target) ->
+                current == target
+            }.size
+            while (backStack.size > commonDepth) backStack.removeAt(backStack.lastIndex)
+            uiState.backStack.drop(commonDepth).forEachIndexed { offset, route ->
+                backStack += SettingsNavKey(route, commonDepth + offset)
+            }
         }
     }
-    PredictiveBackHandler(enabled = canHandleBack) { progress ->
-        var completed = false
-        try {
-            progress.collect { }
-            completed = true
-        } finally {
-            if (completed) {
-                handleBack()
-            }
+    val pushRoute: (BibiSettingsRoute) -> Unit = { route ->
+        onPushRoute(route)
+        val currentRoute = (backStack.lastOrNull() as? SettingsNavKey)?.route
+        if (currentRoute != route) backStack += SettingsNavKey(route, backStack.size)
+    }
+    val popRoute: () -> Boolean = {
+        val popped = onPopRoute()
+        if (popped) backStack.removeAt(backStack.lastIndex)
+        popped
+    }
+    val swipeDismiss = if (uiState.swipeBackEnabled) NavSwipeDirection.LeftToRight else NavSwipeDirection.None
+    val content = rememberUpdatedState<@Composable (BibiSettingsRoute) -> Unit> { route ->
+        CompositionLocalProvider(LocalSettingsHighlightTarget provides uiState.highlightTargetId) {
+            SettingsRouteContent(
+                route = route,
+                uiState = uiState,
+                hasUpdateAvailable = hasUpdateAvailable,
+                onSelectTab = onSelectTab,
+                onPushRoute = pushRoute,
+                onOpenRoute = onOpenRoute,
+                onPopRoute = popRoute,
+                onSetUiMode = onSetUiMode,
+                onSetThemeMode = onSetThemeMode,
+                onSetPageScale = onSetPageScale,
+                onSetPredictiveBack = onSetPredictiveBack,
+                onSetSwipeBack = onSetSwipeBack,
+                actions = actions
+            )
         }
     }
 
-    val backStack = uiState.backStack
-    val currentRoute = backStack.last()
-    val transitionState = remember(currentRoute, backStack.size) {
-        SettingsRouteTransitionState(
-            route = currentRoute,
-            depth = backStack.lastIndex
-        )
+    BackHandler(enabled = backStack.size == 1 && uiState.selectedHomeTab != 0) {
+        onSelectTab(0)
     }
-    // 进入子页后原页面会离开组合，按 route+depth 缓存可保存状态以恢复滚动位置；
-    // 页面离开返回栈后再移除，重新进入时从头开始。
-    val saveableStateHolder = rememberSaveableStateHolder()
-    val trackedStateKeys = remember { mutableSetOf<String>() }
-    val routeTransition = updateTransition(targetState = transitionState, label = "SettingsRoute")
-    LaunchedEffect(backStack, routeTransition.currentState, routeTransition.isRunning) {
-        if (routeTransition.isRunning || routeTransition.currentState != transitionState) {
-            return@LaunchedEffect
-        }
-        val activeStateKeys = backStack.mapIndexed { index, route ->
-            settingsRouteStateKey(route, index)
-        }.toSet()
-        trackedStateKeys
-            .filterNot { it in activeStateKeys }
-            .forEach { key ->
-                saveableStateHolder.removeState(key)
-                trackedStateKeys.remove(key)
-            }
-    }
-
-    routeTransition.AnimatedContent(
-        transitionSpec = { settingsRouteTransitionSpec() },
-        contentKey = { it.route }
-    ) { target ->
-        val stateKey = settingsRouteStateKey(target.route, target.depth)
-        trackedStateKeys += stateKey
-        key(stateKey) {
-            saveableStateHolder.SaveableStateProvider(stateKey) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(blockRouteInputDuringTransition())
-                ) {
-                    CompositionLocalProvider(
-                        LocalSettingsHighlightTarget provides uiState.highlightTargetId
-                    ) {
-                        SettingsRouteContent(
-                            route = target.route,
-                            uiState = uiState,
-                            hasUpdateAvailable = hasUpdateAvailable,
-                            onSelectTab = onSelectTab,
-                            onPushRoute = onPushRoute,
-                            onOpenRoute = onOpenRoute,
-                            onPopRoute = onPopRoute,
-                            onSetUiMode = onSetUiMode,
-                            onSetThemeMode = onSetThemeMode,
-                            actions = actions
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun AnimatedContentScope.blockRouteInputDuringTransition(): Modifier {
-    if (!transition.isRunning) return Modifier
-    return Modifier.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                event.changes.forEach { it.consume() }
-            }
-        }
+    SettingsNavDisplay(
+        backStack = backStack,
+        onBack = { popRoute() }
+    ) {
+        entry<SettingsNavKey>(swipeDismiss = swipeDismiss) { entry -> content.value(entry.route) }
     }
 }
 
@@ -157,6 +108,9 @@ private fun SettingsRouteContent(
     onPopRoute: () -> Boolean,
     onSetUiMode: (BibiUiMode) -> Unit,
     onSetThemeMode: (String) -> Unit,
+    onSetPageScale: (Float) -> Unit,
+    onSetPredictiveBack: (Boolean) -> Unit,
+    onSetSwipeBack: (Boolean) -> Unit,
     actions: SettingsActionController
 ) {
     when (route) {
@@ -204,7 +158,10 @@ private fun SettingsRouteContent(
             onBack = { onPopRoute() },
             onOpenKeyboardLayout = { onPushRoute(BibiSettingsRoute.KeyboardLayout) },
             onSetUiMode = onSetUiMode,
-            onSetThemeMode = onSetThemeMode
+            onSetThemeMode = onSetThemeMode,
+            onSetPageScale = onSetPageScale,
+            onSetPredictiveBack = onSetPredictiveBack,
+            onSetSwipeBack = onSetSwipeBack
         )
 
         BibiSettingsRoute.KeyboardLayout -> KeyboardLayoutEditorScreen(
@@ -291,50 +248,4 @@ private fun SettingsRouteContent(
             onBack = { onPopRoute() }
         )
     }
-}
-
-private data class SettingsRouteTransitionState(
-    val route: BibiSettingsRoute,
-    val depth: Int
-)
-
-private fun settingsRouteStateKey(route: BibiSettingsRoute, depth: Int): String = "${route.id}#$depth"
-
-private fun AnimatedContentTransitionScope<SettingsRouteTransitionState>.settingsRouteTransitionSpec(): ContentTransform {
-    if (targetState.depth == initialState.depth) {
-        return (
-            fadeIn(animationSpec = tween(SettingsMotion.ROUTE_REPLACE_FADE_IN_MILLIS)) togetherWith
-                fadeOut(animationSpec = tween(SettingsMotion.ROUTE_REPLACE_FADE_OUT_MILLIS))
-            ).using(SizeTransform(clip = false) { _, _ -> snap() })
-    }
-
-    val forward = targetState.depth > initialState.depth
-    val enterTransition = slideInHorizontally(
-        animationSpec = SettingsMotion.routeEnterSpatialSpec()
-    ) { fullWidth ->
-        if (forward) {
-            fullWidth
-        } else {
-            -fullWidth / SettingsMotion.ROUTE_BACKGROUND_OFFSET_DIVISOR
-        }
-    }
-    val exitTransition = slideOutHorizontally(
-        animationSpec = SettingsMotion.routeExitSpatialSpec()
-    ) { fullWidth ->
-        if (forward) {
-            -fullWidth / SettingsMotion.ROUTE_BACKGROUND_OFFSET_DIVISOR
-        } else {
-            fullWidth
-        }
-    }
-    return ContentTransform(
-        targetContentEnter = enterTransition,
-        initialContentExit = exitTransition,
-        targetContentZIndex = if (forward) {
-            SettingsMotion.ROUTE_FOREGROUND_Z_INDEX
-        } else {
-            SettingsMotion.ROUTE_BACKGROUND_Z_INDEX
-        },
-        sizeTransform = SizeTransform(clip = false) { _, _ -> snap() }
-    )
 }

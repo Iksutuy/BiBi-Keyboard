@@ -74,6 +74,17 @@
   <string name="settings_theme_mode_system">システムに従う</string>
   <string name="settings_theme_mode_light">ライト</string>
   <string name="settings_theme_mode_dark">ダーク</string>
+  <string name="settings_top_bar_blur">トップバーのぼかし</string>
+  <string name="settings_top_bar_blur_off">オフ</string>
+  <string name="settings_top_bar_blur_frosted">すりガラス</string>
+  <string name="settings_top_bar_blur_progressive">段階的なぼかし</string>
+  <string name="settings_floating_bottom_bar">フローティングボトムバー</string>
+  <string name="settings_predictive_back">予測型戻るジェスチャー</string>
+  <string name="settings_swipe_back">スワイプで戻るジェスチャー</string>
+  <string name="settings_page_scale">画面スケール</string>
+  <string name="settings_page_scale_value">%d%%</string>
+  <string name="settings_page_scale_dialog_label">倍率（%）</string>
+  <string name="settings_page_scale_range">範囲：80%–120%</string>
   <string name="settings_app_icon_style">アプリアイコンのスタイル</string>
   <string name="settings_app_icon_style_summary">ランチャーアイコンを変更します。背景色の設定と組み合わせて適用されます。</string>
   <string name="settings_app_icon_style_classic">クラシック</string>
@@ -434,6 +445,14 @@
   <!-- 最近のタスクを非表示 -->
   <string name="feature_hide_recent_tasks_off_desc">アプリカードは最近のタスク概要に表示されます。</string>
   <string name="feature_hide_recent_tasks_on_desc">アプリカードは最近のタスク概要から非表示になり、よりクリーンなマルチタスク表示になります。バックグラウンド保持能力が低下する可能性があります。</string>
+
+  <!-- メイン UI の外観とジェスチャー -->
+  <string name="feature_settings_floating_bottom_bar_off_desc">設定ホームの下部ナビゲーションバーは通常の固定表示のままです。</string>
+  <string name="feature_settings_floating_bottom_bar_on_desc">設定ホームの下部ナビゲーションバーが、画面端との余白を確保した浮遊カプセル風になります。</string>
+  <string name="feature_settings_predictive_back_off_desc">戻る操作は予測型戻るアニメーションなしの通常のトランジションになります。アプリの再起動後に反映されます。</string>
+  <string name="feature_settings_predictive_back_on_desc">対応している場合、Android の予測型戻るジェスチャーアニメーションを使用します。アプリの再起動後に反映されます。</string>
+  <string name="feature_settings_swipe_back_off_desc">システムの戻るジェスチャーまたは戻るボタンでのみ前のページに戻れます。</string>
+  <string name="feature_settings_swipe_back_on_desc">設定の子ページで任意の位置から右へスワイプすると前のページに戻ります。縦スクロール、スライダー、横方向のコントロールが優先されます。</string>
 
   <!-- 録音中のメディアダッキング -->
   <string name="feature_duck_media_on_record_off_desc">録音中、他のアプリに音量低下や一時停止を要求しないため、メディア音声がマイクに入る場合があります。</string>
