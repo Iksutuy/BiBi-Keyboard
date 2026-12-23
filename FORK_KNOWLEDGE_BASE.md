@@ -1,11 +1,11 @@
 # BiBi-Keyboard fork — 开发交接与知识库
 
-> **2026-12-21 更新**：最新发布已到 **`v4.7.1-sui.4`**（`versionCode=184`）：百炼恢复为默认 `cn`/`intl` 端点、新增可选 Workspace ID、修复 `/api-ws` 流式调用（PR #7–#9，GitHub Actions 测试签名 CI 构建）。当前 `origin/main` 以 `git log origin/main` 为准；本文第 2/5 节中的 `v4.7.1-sui.3` 状态为当时快照，最新校验信息见 `D:\Project\dist\README.txt` 与 Release Notes。
+> **2026-12-24 更新**：代码已合入上游 `v4.7.2`（`upstream/main` `03628dc7`，15 个提交；同步分支 `chore/sync-upstream-4.7.2`）。本次只同步代码、**未发版**，最新 Release 仍为 **`v4.7.1-sui.4`**（`versionCode=184`），`versionName` 保持 `4.7.1-sui.4`。上游 v4.7.2 的截图功能均已在 fork 中；本次补入设置 UI 重构、JVM 21 等后续改动，fork 特性全部保留。当前 `origin/main` 以 `git log origin/main` 为准。
 
-> 最后更新：2026-12-21（Asia/Shanghai）
+> 最后更新：2026-12-24（Asia/Shanghai）
 > 适用仓库：`D:\Project\BiBi-Keyboard`（`Iksutuy/BiBi-Keyboard`）
-> 配套仓库：`D:\Project\fcitx5-android-bibi-keyboard`（Fcitx fork，最新 `v0.4.0`）
-> 当前 `origin/main`：`fd2560d8`（PR #5 merge）；最新 Release：`v4.7.1-sui.3`
+> 配套仓库：`D:\Project\fcitx5-android-bibi-keyboard`（Fcitx fork，最新 `v0.4.3`）
+> 当前 `origin/main`（同步前）：`55ba641e`；同步分支已合入上游 `03628dc7`；最新 Release：`v4.7.1-sui.4`
 > 给在其他终端/新会话开发新功能的人：先读第 0、3、4 节；上游同步见 [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md)。
 
 ## 0. 一分钟上手
@@ -19,9 +19,9 @@ git push -u origin feat/<topic>
 gh pr create --repo Iksutuy/BiBi-Keyboard --base main --head feat/<topic> --fill
 ```
 
-- 构建环境：`JAVA_HOME=D:\Tools\jdk-21`、`ANDROID_HOME=D:\Android\Sdk`；Gradle wrapper 9.4.1（或缓存 9.6.1）；**release 构建需要 `GRADLE_OPTS='-Xmx5g -XX:MaxMetaspaceSize=2g'`**（默认堆下 Kotlin IR 生成 OOM，不是代码错误）。
-- 当前测试包：`D:\Project\dist\BiBi-Keyboard-4.7.1-sui.3-test-arm64-v8a.apk`，SHA-256 `E0BB31D95673BBFCE32BC7B12B3977403A5F56353EDC9FFEDAAC3415B75B3DB4`。
-- 配套 Fcitx 测试包：`D:\Project\dist\Fcitx5-BibiKeyboard-0.4.0-test-arm64-v8a.apk`（SHA `01924ED8...`）。
+- 构建环境：`JAVA_HOME=D:\Tools\jdk-21`、`ANDROID_HOME=D:\Android\Sdk`；Gradle wrapper 9.9.3（上游 v4.7.2 同步后）；**release 构建需要 `GRADLE_OPTS='-Xmx5g -XX:MaxMetaspaceSize=2g'`**（默认堆下 Kotlin IR 生成 OOM，不是代码错误）。
+- 当前测试包：`v4.7.1-sui.4`（GitHub Release 资产 `app-release-4.7.1-sui.4-arm64-v8a.apk`，SHA-256 `7c5994fa4cd4cffbef0eb45e7b03783aeb9a9e4fc4a07228abba760bd0de0302`；dist 文件名按惯例为 `BiBi-Keyboard-4.7.1-sui.4-test-arm64-v8a.apk`）。
+- 配套 Fcitx 测试包：见 `Iksutuy/fcitx5-android-bibi-keyboard` 最新 Release `v0.4.3`。
 - 无 PR CI 检查（仓库未配置 pull_request CI）；本地编译/ktlint/release 与人工 review 是主要防线。
 
 ## 1. 这个 fork 解决什么
@@ -32,19 +32,19 @@ Fork 是 BiBi Keyboard 的测试分支，保留上游功能与默认行为，针
 2. **SUI 无法使用增强保活**：SUI 是 Magisk 模块、无管理器应用，Porter 的 Shizuku 后端误报不可用/未检测到 root；fork 通过 Shizuku API 直接接入 SUI，SUI 可用时优先于 root。
 3. **保活/看门狗生命周期不可靠**：SUI 初始化/重连竞态、watchdog 恢复广播旧客户端代次、shell 输出阻塞/超时、FGS 被系统拒绝后的重启循环、无界重试；P2 修复并加有界退避/稳定重置。
 
-## 2. 当前状态（2026-12-21）
+## 2. 当前状态（2026-12-24）
 
 | 项目 | 值 |
 |---|---|
-| Fork `origin/main` | `fd2560d8`（Merge PR #5，README 痛点/中文版） |
-| 上游 `upstream/main`（BryceWG） | `7a804004`（fork 基线；`upstream-only=0`） |
-| Fork 独有提交 | 22（`git rev-list --count upstream/main..origin/main`） |
-| Fork 相对上游差异 | 36 files changed，+1906/-111（含文档/README） |
-| 最新 Release | `v4.7.1-sui.3`；APK 大小 `21,327,528`；`versionName=4.7.1-sui.3`、`versionCode=183`、测试签名 `5680202e...` |
-| 上一版 | `v4.7.1-sui.2`（SHA `8B284282...`，真机确认麦克风 FGS 修复）；`sui.1`（SHA `5A442563...`） |
-| 配套 Fcitx | `0.4.0`（`b6204c74`，`v0.4.0`） |
+| Fork `origin/main`（同步前） | `55ba641e`（Merge PR #10，`v4.7.1-sui.4`）；同步分支 `chore/sync-upstream-4.7.2` 合并上游 `03628dc7` |
+| 上游 `upstream/main`（BryceWG） | `03628dc7`（v4.7.2）；同步后 `upstream-only=0` |
+| Fork 独有提交 | 36（`git rev-list --count upstream/main..HEAD`，含 merge 与本次文档提交） |
+| Fork 相对上游差异 | `git diff --shortstat upstream/main..HEAD`：58 files changed, 2619 insertions(+), 168 deletions(-)（含文档/README） |
+| 最新 Release | `v4.7.1-sui.4`；arm64 APK 大小 21,329,193；`versionName=4.7.1-sui.4`、`versionCode=184`（本次同步未发版） |
+| 上一版 | `v4.7.1-sui.3`（`sui.2` 真机确认麦克风 FGS 修复）；`sui.1` |
+| 配套 Fcitx | `v0.4.3`（`Iksutuy/fcitx5-android-bibi-keyboard`） |
 
-Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3
+Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.4
 
 ## 3. 代码地图（按需求找文件）
 
@@ -60,7 +60,7 @@ Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3
 | 构建/版本 | `app/build.gradle.kts`（`versionName`/`versionCode`）、`CHANGELOG*.md` | 发布说明 |
 | 上游同步 | `UPSTREAM_SYNC.md` | 本文件、README |
 
-**共享上游基础设施（不是 fork 独有）**：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、`.github/workflows/release-on-version-bump.yml`、`version.json`——当前与上游逐字节一致，改动前先读 `UPSTREAM_SYNC.md` 与第 6 节。
+**共享上游基础设施（不是 fork 独有）**：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、`.github/workflows/release-on-version-bump.yml`、`version.json`——与上游同源但 fork 对 workflow 有版本后缀/仓库分支适配，`version.json` 保持 fork 当前发布内容（非逐字节一致）；改动前先读 `UPSTREAM_SYNC.md` 与第 6 节。
 
 ## 4. 防回归红线（改代码前必读）
 
@@ -78,7 +78,7 @@ Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3
 
 ### 4.3 字符串 / 构建 / 发布
 - 5 个 locale 的 `strings_floating.xml` 都要保留麦克风通知 4 个 key 与 SUI 3 条文案。
-- `versionName = <上游版本>-sui.N`；`versionCode = 183`（当前）；release 构建需 `GRADLE_OPTS=-Xmx5g`。
+- `versionName = <上游版本>-sui.N`（当前 `4.7.1-sui.4`）；`versionCode = 184`（当前，本次同步未发版）；release 构建需 `GRADLE_OPTS=-Xmx5g`。
 - 测试包使用测试签名 `56:80:20:2E:...`，可覆盖安装；不要提交 `app/build`、APK、`.superpowers/`。
 - `docs/` 被 `.gitignore` 忽略；新增 docs 文件用 `git add -f`（本知识库在根目录，不受影响）。
 
@@ -89,8 +89,10 @@ Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3
 | `4.7.1-sui.1` | 增强保活识别 SUI；SUI 优先于 root | PR #1；`dd778206` |
 | `4.7.1-sui.2` | RecognitionService microphone 前台服务，修复后台 SpeechRecognizer 静音 | PR #2；`9d3acd20` |
 | `4.7.1-sui.3` | P2 SUI/保活加固（异步初始化、shell 超时、watchdog handoff、FGS 自愈、稳定计时器）+ R8 keep + ktlint | PR #3；`cb9d2e75`..`35172180` |
+| `4.7.1-sui.4` | 百炼恢复默认 `cn`/`intl` 端点、可选 Workspace ID、`/api-ws` 流式修复 | PR #7–#9 |
 | docs | 中文/英文 README P2 章节（PR #4）；六语言开篇痛点 + VAD 中文版（PR #5） | PR #4、#5 |
 | 未发布 | 上游同步审计（`UPSTREAM_SYNC.md`）；Python→Kotlin 仅研究，未改代码 | 本知识库 PR |
+| 同步分支 | 合入 upstream v4.7.2（`03628dc7`，设置 UI/缩放/模糊/导航/JVM21），保留 `4.7.1-sui.4`/184 未发版 | `chore/sync-upstream-4.7.2` |
 
 细节：`CHANGELOG.md` / `CHANGELOG_EN.md`、`README*.md`。
 
@@ -121,6 +123,7 @@ $env:KEYSTORE_PASSWORD='syncclipboard-test'; $env:KEY_ALIAS='syncclipboard-test'
 ```
 
 - 已验证（4.7.1-sui.3）：`compileDebugKotlin`、`ktlintMainSourceSetCheck`（含 `--rerun-tasks`）、`assembleRelease` 通过；纯逻辑测试 `SuiInitStateTest` / `RecoveryLaunchGateTest` / `StableForegroundTimerPolicyTest` 通过（通过临时过滤 init 脚本运行）。
+- 已验证（2026-12-24 上游 v4.7.2 同步，未发版）：`:app:compileDebugKotlin` 与 `:app:ktlintMainSourceSetCheck` 通过（含 `--rerun-tasks`）；用临时源集过滤运行 fork 相关纯 JVM 测试共 5 个测试类 18 个用例全部通过（`DashscopeRecognitionWorkspaceTest` 3、`DashScopePrefsCompatTest` 10、`SuiInitStateTest` 3、`RecoveryLaunchGateTest` 1、`StableForegroundTimerPolicyTest` 1）。完整 `testDebugUnitTest` 仍被上述既有测试源编译错误阻塞；未运行 `assembleRelease`。
 - **完整 `testDebugUnitTest` 被既有无关测试源编译错误阻塞**：`AsrVendorRegistryTest`/`CurrentAsrConstructionBaseline`、`VadDetectorTuningTest`、`InputConnectionHelperStreamingPreviewTest`、`KeyboardLayoutBundleTest`。不要把这些错误误判为新改动导致。
 - APK 校验：`versionName=4.7.1-sui.3`、`versionCode=183`、测试签名 `5680202e...`、manifest 保留 `microphone` 与 `specialUse` FGS 类型；SHA `E0BB31D9...`。
 - **未验证**：SUI 重连、shell 超时、watchdog 恢复、FGS 拒绝/退避/2 分钟稳定重置、4.7.1-sui.3 的 P2 分支均未真机验证；`4.7.1-sui.2` 的麦克风 FGS 行为已真机确认。
@@ -128,9 +131,9 @@ $env:KEYSTORE_PASSWORD='syncclipboard-test'; $env:KEY_ALIAS='syncclipboard-test'
 
 ## 8. 上游同步
 
-- 上游 `BryceWG/BiBi-Keyboard`：当前 `upstream/main=7a804004`，fork 领先 22 commits，**0 上游独有提交**，`merge-tree` 干净。
+- 上游 `BryceWG/BiBi-Keyboard`：当前 `upstream/main=03628dc7`（v4.7.2 tag 之后 13 个设置 UI/JVM21 提交）；同步分支已包含该提交，**0 上游独有提交**。2026-12-24 同步冲突 4 个文件（CHANGELOG/CHANGELOG_EN、`app/build.gradle.kts` 的 versionName、`version.json`），均按“保留本地版本/特性 + 记录上游 v4.7.2 段”解决。
 - 审计/流程：`UPSTREAM_SYNC.md`（上游热点、冲突规则、同步步骤、验证、版本策略、回退）。
-- 当前**没有**自动 upstream-sync workflow；`UPSTREAM_SYNC.md` 记录手动流程：`git fetch upstream` → `sync/upstream-YYYYMMDD` → merge `upstream/main` → 解决冲突 → 验证 → PR → 合并。
+- 当前**没有**自动 upstream-sync workflow；`UPSTREAM_SYNC.md` 记录手动流程：`git fetch upstream` → `chore/sync-upstream-YYYYMMDD` → merge `upstream/main` → 解决冲突 → 验证 → PR → 合并。2026-12-24 的同步使用 `chore/sync-upstream-4.7.2`，只同步代码、未发版。
 - 关键冲突热点：`ui/floating/*`、`AsrRecognitionService.kt`、`AndroidManifest.xml`、5 个 `strings_floating.xml`、`OtherSettingsActions/Screen.kt`、`app/build.gradle.kts`、`proguard-rules.pro`、`App.kt`、README/CHANGELOG、`settings.gradle.kts`（若未来加 `:scripts`）。
 - 上游活跃文件（当前与上游一致，改动前先对齐）：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、release workflow、`version.json`（发布自动更新）。
 - 未来同步时保留：`AsrRecognitionService` microphone FGS、`RecognitionMicForeground`、SUI 直连/`PrivilegedKeepAliveUserService`/ProGuard keep、FGS 自愈、`versionName` 后缀、5 locale 文案、fork 新增测试/docs。
@@ -140,7 +143,7 @@ $env:KEYSTORE_PASSWORD='syncclipboard-test'; $env:KEY_ALIAS='syncclipboard-test'
 1. 更新 `app/build.gradle.kts` 的 `versionName`（`<上游>-sui.N`）/`versionCode`、`CHANGELOG.md`/`CHANGELOG_EN.md`，提交 PR 合并。
 2. 本地（或 CI）用测试签名构建 `assembleRelease`；当前 release 构建需要 `GRADLE_OPTS=-Xmx5g`。
 3. 校验 APK：`aapt2 dump badging`、`apksigner verify --print-certs`、SHA-256、Manifest FGS 类型；复制到 `dist`（`BiBi-Keyboard-<version>-test-arm64-v8a.apk`）。
-4. 创建 GitHub Release（当前 `v4.7.1-sui.3` 通过 `gh release create`，资产与 dist 一致）；更新 dist README。
+4. 创建 GitHub Release（当前 `v4.7.1-sui.4` 通过 `gh release create`，资产与 dist 一致）；更新 dist README。
 5. 回退：保留 `sui.2`/`sui.1` APK 与 Release；不要强制覆盖旧 tag。
 
 ## 10. 已知问题 / 待办
@@ -150,7 +153,7 @@ $env:KEYSTORE_PASSWORD='syncclipboard-test'; $env:KEY_ALIAS='syncclipboard-test'
 - 无 PR CI；建议新功能补纯逻辑测试 + 编译/ktlint/release 检查。
 - Python→Kotlin 重写尚未执行（仅研究）；`UPSTREAM_SYNC.md` 为审计文档，不是代码迁移。
 - `docs/` 被 `.gitignore` 忽略；`docs/superpowers` 已通过 `git add -f` 提交；新增 docs 记得 force-add 或放根目录。
-- `dist`/Release 的 Fcitx 0.4.0 已发布；本仓库 4.7.1-sui.3 是配套测试版，后续改动需保持与 Fcitx 0.4.0 兼容（语音回退/AIDL）。
+- `dist`/Release 的 Fcitx 0.4.3 已发布；本仓库 4.7.1-sui.4 是配套测试版，后续改动需保持与 Fcitx 0.4.3 兼容（语音回退/AIDL）。
 
 ## 11. 文档索引
 

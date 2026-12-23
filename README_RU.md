@@ -27,7 +27,7 @@
   <a href="https://github.com/BryceWG/BiBi-Keyboard/releases"><img src="https://img.shields.io/github/downloads/BryceWG/BiBi-Keyboard/total?style=flat&logo=github&label=Downloads&color=0EA5E9" alt="Downloads"></a>
   <a href="https://github.com/BryceWG/BiBi-Keyboard/stargazers"><img src="https://img.shields.io/github/stars/BryceWG/BiBi-Keyboard?style=flat&logo=github&label=Stars&color=F59E0B" alt="Stars"></a>
   <a href="https://www.android.com/"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android 8.0+"></a>
-  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.4"></a>
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-10B981?style=flat" alt="Apache 2.0 License"></a>
   <a href="https://t.me/+UGFobXqi2bYzMDFl"><img src="https://img.shields.io/badge/Telegram-Community-26A5E4?style=flat&logo=telegram&logoColor=white" alt="Telegram Community"></a>
 </p>
@@ -47,13 +47,13 @@
 
 ## 🩹 Какие проблемы решает этот форк?
 
-Это тестовая ветка, которую поддерживают в [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) (текущая тестовая сборка `4.7.1-sui.3` на основе апстрима `4.7.1` и последующих невыпущенных коммитов). Сохраняя функции BiBi Keyboard и поведение по умолчанию, форк усиливает защиту в трёх болевых точках, чаще всего встречающихся в реальной работе связки BiBi + Fcitx5-Android (小企鹅) / внешний SpeechRecognizer:
+Это тестовая ветка, которую поддерживают в [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) (текущая тестовая сборка `4.7.1-sui.4` на основе апстрима `4.7.1` и последующих невыпущенных коммитов). Сохраняя функции BiBi Keyboard и поведение по умолчанию, форк усиливает защиту в трёх болевых точках, чаще всего встречающихся в реальной работе связки BiBi + Fcitx5-Android (小企鹅) / внешний SpeechRecognizer:
 
 1. **Фоновый звук беззвучно глушится системой — при удержании клавиши пробела нет ни волны, ни результата распознавания**: когда BiBi уходит в фон и переходит в состояние idle, Android/MIUI заглушает его `AudioRecord` в рамках политики AppOps while-in-use для `RECORD_AUDIO` (в логах обычно видны `App op 27 missing`, `AudioRecordImpl mute`). Этот форк заставляет `RecognitionService` перед записью переходить в foreground-состояние `FOREGROUND_SERVICE_TYPE_MICROPHONE`; если включён «Background Keep-Alive» или «Enhanced keep-alive», это состояние сохраняется между сессиями, а если оба выключены — освобождается по завершении каждой сессии. Сопутствующий форк Fcitx также автоматически откатывается на запись через AIDL, если сессия SpeechRecognizer готова, но не даёт валидного звука.
 2. **Пользователи SUI не могли пользоваться «Enhanced keep-alive»**: SUI — это Magisk-модуль без приложения-менеджера, поэтому Shizuku-бэкенд Porter ошибочно сообщает: «Porter / Shizuku недоступен и root не обнаружен». Этот форк подключается к SUI напрямую через Shizuku API: после выдачи этому приложению shell-разрешения в SUI он может применять фоновые настройки, запускать foreground-сервис keep-alive и привязывать привилегированный watchdog как пользовательский сервис SUI. Если SUI доступен, приоритет отдаётся ему, чтобы устройства с установленным Magisk `su` не уходили по root-пути по ошибке.
 3. **Жизненный цикл keep-alive/watchdog был нестабильным**: этот форк исправляет гонки инициализации/переподключения SUI binder, гонки поколений устаревших клиентов в broadcast-сообщениях восстановления watchdog, блокировку или отсутствие тайм-аута при выводе SUI shell, циклы перезапуска после явного отказа системы в фоновом FGS (foreground-сервисе) и неограниченные повторные попытки после неожиданного тайм-аута/уничтожения. При неудачном привилегированном запуске происходит откат к обычному foreground keep-alive.
 
-Область применения: Android 8.0+ (тестовые сборки ориентированы в первую очередь на 64-битный ARM); тестовые APK подписаны тем же тестовым сертификатом, что и предыдущие сборки, и устанавливаются поверх них. Этот форк **не изменяет** сервис распознавания речи по умолчанию, протокол AIDL и существующие функции апстрима. Полный список изменений, результаты проверки и известные ограничения: [CHANGELOG_EN.md](CHANGELOG_EN.md), [Релиз v4.7.1-sui.3](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) и [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3). Пути жизненного цикла P2 по-прежнему требуют ручной проверки на устройстве.
+Область применения: Android 8.0+ (тестовые сборки ориентированы в первую очередь на 64-битный ARM); тестовые APK подписаны тем же тестовым сертификатом, что и предыдущие сборки, и устанавливаются поверх них. Этот форк **не изменяет** сервис распознавания речи по умолчанию, протокол AIDL и существующие функции апстрима. Полный список изменений, результаты проверки и известные ограничения: [CHANGELOG_EN.md](CHANGELOG_EN.md), [Релиз v4.7.1-sui.4](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.4) и [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3). Пути жизненного цикла P2 по-прежнему требуют ручной проверки на устройстве.
 
 ## 📱 Обзор интерфейса
 
@@ -198,7 +198,7 @@ BiBi Keyboard объединяет облачные API, локальный ин
 
 | Уровень | Технологии |
 | --- | --- |
-| **Язык и асинхронность** | Kotlin 2.4 · Kotlin Coroutines · kotlinx.serialization |
+| **Язык и асинхронность** | Kotlin 2.5 · Kotlin Coroutines · kotlinx.serialization |
 | **Платформа Android** | Compile SDK 37 · Target SDK 36 · Min SDK 26 (Android 8.0+) |
 | **UI и темы** | Jetpack Compose · Material Design 3 (Monet) · Miuix |
 | **Сеть и синхронизация** | OkHttp 5.5 · SyncClipboard · WebDAV |
