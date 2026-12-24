@@ -27,7 +27,7 @@
   <a href="https://github.com/BryceWG/BiBi-Keyboard/releases"><img src="https://img.shields.io/github/downloads/BryceWG/BiBi-Keyboard/total?style=flat&logo=github&label=Downloads&color=0EA5E9" alt="Downloads"></a>
   <a href="https://github.com/BryceWG/BiBi-Keyboard/stargazers"><img src="https://img.shields.io/github/stars/BryceWG/BiBi-Keyboard?style=flat&logo=github&label=Stars&color=F59E0B" alt="Stars"></a>
   <a href="https://www.android.com/"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android 8.0+"></a>
-  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.4"></a>
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-10B981?style=flat" alt="Apache 2.0 License"></a>
   <a href="https://t.me/+UGFobXqi2bYzMDFl"><img src="https://img.shields.io/badge/Telegram-Community-26A5E4?style=flat&logo=telegram&logoColor=white" alt="Telegram Community"></a>
 </p>
@@ -47,13 +47,13 @@
 
 ## 🩹 このフォークが解決する課題
 
-これは [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) で保守しているテストブランチです（現在のテストビルドは `4.7.1-sui.3`、アップストリーム `4.7.1` とその後の未リリースのコミットをベースにしています）。BiBi Keyboard の機能とデフォルトの動作を維持しつつ、BiBi + Fcitx5-Android（小企鹅）/ 外部 SpeechRecognizer の実機での利用時に最もよく見られる 3 つの課題への対策を強化しています：
+これは [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) で保守しているテストブランチです（現在のテストビルドは `4.7.2-sui.1`、アップストリーム `4.7.2` の変更を取り込んでいます）。BiBi Keyboard の機能とデフォルトの動作を維持しつつ、BiBi + Fcitx5-Android（小企鹅）/ 外部 SpeechRecognizer の実機での利用時に最もよく見られる 3 つの課題への対策を強化しています：
 
 1. **バックグラウンドの音声がシステムに無音化され、スペースキーを長押ししても波形が出ず認識結果も得られない**：BiBi がバックグラウンドに移って idle 状態になると、Android/MIUI は while-in-use の `RECORD_AUDIO` AppOps ポリシーに従って `AudioRecord` を無音化します（ログでは `App op 27 missing`、`AudioRecordImpl mute` がよく見られます）。このフォークでは、`RecognitionService` が録音前に `FOREGROUND_SERVICE_TYPE_MICROPHONE` のフォアグラウンド状態へ入るようにしています。「バックグラウンド保活」または「強化キープアライブ」が有効な間はセッションをまたいでこのフォアグラウンド状態を維持し、無効な場合はセッション単位で解除します。連携する Fcitx フォークも、SpeechRecognizer がレディ状態なのに有効な音声が得られない場合に AIDL 録音へ自動的にフォールバックします。
 2. **SUI ユーザーが強化キープアライブを利用できなかった**：SUI はマネージャーアプリを持たない Magisk モジュールであるため、Porter の Shizuku バックエンドは「Porter / Shizuku が利用できず、root も検出されません」と誤って報告します。このフォークは Shizuku API を通じて SUI に直接接続します。SUI で本アプリに shell 権限を付与すると、バックグラウンド設定の実行、フォアグラウンド保活サービスの起動、および特権ウォッチドッグの SUI ユーザーサービスとしてのバインドが可能になります。SUI が利用可能な場合は SUI を優先するため、Magisk の `su` も導入されている端末が誤って root 経路へ進むことはありません。
 3. **保活 / ウォッチドッグのライフサイクルが不安定だった**：SUI binder の初期化・再接続の競合、ウォッチドッグ復旧ブロードキャストにおける古いクライアント世代の競合、SUI shell 出力のブロックやタイムアウトの欠如、システムがバックグラウンド FGS（フォアグラウンドサービス）を明確に拒否した後の再起動ループ、予期しないタイムアウトや破棄後の無制限リトライといった問題を修正しています。特権起動に失敗した場合は、通常のフォアグラウンド保活へフォールバックします。
 
-対象範囲：Android 8.0 以降（テストビルドは主に 64 ビット ARM 向け）。テスト版 APK は以前のビルドと同じテスト署名証明書を使用しており、上書きインストールできます。このフォークはデフォルトの音声認識サービス、AIDL プロトコル、およびアップストリームの既存機能を**変更しません**。変更点の詳細・検証結果・既知の制限については、[CHANGELOG_EN.md](CHANGELOG_EN.md)、[v4.7.1-sui.3 リリース](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3)、[PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3) を参照してください。P2 のライフサイクル経路は引き続き実機での手動検証が必要です。
+対象範囲：Android 8.0 以降（テストビルドは主に 64 ビット ARM 向け）。テスト版 APK は以前のビルドと同じテスト署名証明書を使用しており、上書きインストールできます。このフォークはデフォルトの音声認識サービス、AIDL プロトコル、およびアップストリームの既存機能を**変更しません**。変更点の詳細・検証結果・既知の制限については、[CHANGELOG_EN.md](CHANGELOG_EN.md)、[v4.7.2-sui.1 リリース](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.2-sui.1)、[PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3) を参照してください。P2 のライフサイクル経路は引き続き実機での手動検証が必要です。
 
 ## 📱 画面イメージ
 
@@ -198,7 +198,7 @@ BiBi Keyboard は、クラウド API・オンデバイス推論モデル・テ�
 
 | レイヤー | 採用技術 |
 | --- | --- |
-| **言語・非同期処理** | Kotlin 2.4 · Kotlin Coroutines · kotlinx.serialization |
+| **言語・非同期処理** | Kotlin 2.5 · Kotlin Coroutines · kotlinx.serialization |
 | **Android プラットフォーム** | Compile SDK 37 · Target SDK 36 · Min SDK 26 (Android 8.0+) |
 | **UI・テーマ** | Jetpack Compose · Material Design 3 (Monet) · Miuix |
 | **通信・同期** | OkHttp 5.5 · SyncClipboard · WebDAV |

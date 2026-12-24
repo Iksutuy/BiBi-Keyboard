@@ -1,7 +1,7 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0"
 }
 
 val packagedAbiFilters = (findProperty("abiFilters") as String?)
@@ -14,26 +14,30 @@ val packagedAbiFilters = (findProperty("abiFilters") as String?)
 configurations.matching { it.name == "composeMappingProducerClasspath" }.configureEach {
     resolutionStrategy.eachDependency {
         if (requested.group == "org.jetbrains.kotlin" && requested.name == "compose-group-mapping") {
-            useVersion("2.4.21")
-            because("AGP 9.2.1 requests 2.2.10, but compose-group-mapping is published from Kotlin 2.3.0.")
+            useVersion("2.5.0")
+            because("AGP 9.5.3 requests 2.2.10, while the project uses Kotlin 2.5.0.")
         }
     }
 }
 
 configurations.configureEach {
-    resolutionStrategy.force("androidx.compose.material3:material3-window-size-class:1.4.0")
+    resolutionStrategy.force("androidx.compose.material3:material3-window-size-class:1.5.0")
 }
 
 android {
     namespace = "com.brycewg.asrkb"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.brycewg.asrkb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 184
-        versionName = "4.7.1-sui.4"
+        versionCode = 185
+        versionName = "4.7.2-sui.1"
 
         // 默认仅构建 arm64-v8a 以减小包体体积；CI 可通过 -PabiFilters=armeabi-v7a 单独出包。
         ndk {
@@ -87,8 +91,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -148,11 +152,11 @@ android {
     }
 }
 
-// Kotlin 编译配置，使用 JDK 21 工具链，目标 JVM 17
+// Kotlin 编译配置，使用 JDK 21 工具链，目标 JVM 21
 kotlin {
     jvmToolchain(21)
     compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
 
@@ -186,9 +190,12 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("com.alibaba:dashscope-sdk-java:2.23.1")
-    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc06")
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

@@ -1,78 +1,52 @@
 # 上游同步审计与操作手册（UPSTREAM_SYNC）
 
 > 对象：fork `Iksutuy/BiBi-Keyboard`（origin）同步上游 `BryceWG/BiBi-Keyboard`（`upstream`）。
-> 审计基准：2026-12-20（2026-12-21 更新状态）；当前分支：`docs/knowledge-base`。
+> 审计基准：2026-12-24（v4.7.2 同步后）；当前同步分支：`chore/sync-upstream-4.7.2`。
 > 本文只描述审计结论与操作流程，不改代码；同步 PR 不要顺手混入工具链迁移。
 
-## 1. 当前审计（2026-12-20）
+## 1. 当前审计（2026-12-24，v4.7.2 同步后）
 
-**结论：fork 领先上游 22 个提交，上游独有提交 0；当前可无冲突合并。fork 不是“落后”，没有需要追赶的上游提交。**
+**结论：上游 `upstream/main` `03628dc7`（v4.7.2，15 个提交）已合入 fork 同步分支，合并后 `upstream/main` 是 HEAD 祖先，upstream-only = 0。fork 的 SUI/保活、后台麦克风前台、百炼端点/Workspace、fork 版本/文档等本地特性全部保留。本次同步并推进版本到 `4.7.2-sui.1` / `versionCode 185`；合并 main 后由 release workflow 构建发布。**
 
-| 项目 | 审计值（已执行 `git fetch upstream --prune`，并用 `git ls-remote` 核对 origin/upstream 远端 main 与本地 ref 一致） |
+| 项目 | 审计值 |
 |---|---|
-| `origin/main` | `fd2560d8`（Merge PR #5 `docs/fork-pain-readme`；PR #4 为 `5c7670bb`） |
-| `upstream/main` | `7a80400451599cd6d321bf0567c2332ef6fee929`（`7a804004`，`fix(ime): keep navigation icons readable on Android 15 and later`） |
-| merge-base | `7a80400451599cd6d321bf0567c2332ef6fee929`（= `upstream/main`；`git merge-base --is-ancestor upstream/main origin/main` 退出码 0） |
-| fork-only 提交 | **22**（`git rev-list --count upstream/main..origin/main`），范围 `7a804004..fd2560d8` |
-| upstream-only 提交 | **0**（`git rev-list --count origin/main..upstream/main`） |
-| 合并预览 | `git merge-tree --write-tree --name-only upstream/main HEAD` → 退出码 0，tree `d3c8acff3bb8a57baa7be0c528e2da96d5155dbd`，无冲突文件 |
-| 分支/工作区 | 审计文档已随 `FORK_KNOWLEDGE_BASE.md` 一起提交；新增知识库不改业务代码；`.superpowers/` 未跟踪、不提交 |
-| 差异规模 | `git diff --shortstat upstream/main..origin/main`：**36 files changed, 1906 insertions(+), 111 deletions(-)** |
+| fork 同步前 `origin/main` | `55ba641e`（Merge PR #10，`v4.7.1-sui.4`） |
+| 同步分支 / merge commit | `chore/sync-upstream-4.7.2`；merge `53255650`（双亲 `55ba641e` + `03628dc7`） |
+| `upstream/main` | `03628dc7`（v4.7.2） |
+| merge-base（合并后） | `03628dc7` |
+| upstream 独有提交 | **0**（`git rev-list --count HEAD..upstream/main`） |
+| fork-only 提交 | 38（`git rev-list --count upstream/main..HEAD`，含 merge、文档与版本提交） |
+| 本次冲突文件 | `CHANGELOG.md`、`CHANGELOG_EN.md`、`app/build.gradle.kts`（仅 `versionName`）、`version.json` |
+| 冲突解决 | CHANGELOG 新增 `v4.7.2-sui.1` 段、放入上游 v4.7.2 段并保留全部 fork 历史；build.gradle.kts 保留 fork 版本字段并推进版本、接受其余上游构建/依赖改动；version.json 发布前保留 fork 当前内容（发布后由 workflow 更新） |
+| fork 相对上游差异 | `git diff --shortstat upstream/main..HEAD`：58 files changed, 2644 insertions(+), 169 deletions(-) |
+| 保留特性 | SUI 直连/增强保活、普通前台自愈、后台麦克风前台、百炼端点/Workspace、fork 版本与发布文档 |
+| 构建工具链 | 跟随上游 v4.7.2（含 Kotlin 2.5.0、JVM 21 等自动合并改动）；不改变 fork 发布版本 |
+| 本次用户决策 | 同步并推进版本到 `4.7.2-sui.1` / `versionCode 185`，合并后由 release workflow 构建发布；CHANGELOG 保留全部历史并把上游 v4.7.2 段置顶；仅同步 `upstream/main`；同步分支 + PR；文档同步更新 |
 
-**22 个 fork-only 提交**（`git log --oneline upstream/main..origin/main`，新→旧）：
+**v4.7.2 功能核对**：截图中的 `RecognizerIntent`、StepAudio 2.5、Hy ASR 3.0、备份选择/加密、Gemini Transcribe/Live、AI 编辑原生模式、设置页滚动位置等提交均已是 fork 祖先；本次补入的是后续设置 UI 重构（界面缩放、顶部模糊、Miuix 导航/返回手势）、JVM 21 目标与版本提交。
 
-```text
-fd2560d8 Merge pull request #5 from Iksutuy/docs/fork-pain-readme
-09fa27c6 docs(README): add fork pain-point intro and Chinese VAD docs
-5c7670bb Merge pull request #4 from Iksutuy/docs/p2-readme
-f2ce2de4 docs(README): document SUI and keep-alive P2 hardening
-55af588c Merge pull request #3 from Iksutuy/fix/keepalive-p2
-85a27890 chore(release): prepare v4.7.1-sui.3 P2 keepalive
-35172180 style: format keepalive policy signature
-cc363fa8 style: format keepalive client signature
-35f7bb22 fix: rearm stable keepalive timer on duplicate start
-7cde41bf fix: bound keep-alive foreground retries
-30c0d335 fix: guard watchdog broadcast process handoff
-a908bab2 fix: snapshot SUI shell output after cleanup
-cae1c350 fix: bound SUI shell output and timeout
-5d8870aa fix: bound watchdog recovery and preserve SUI user service
-f65234df fix: guard SUI received callback initialization
-cb9d2e75 fix: serialize async SUI initialization and prechecks
-8dc41bfa docs(spec): define SUI keep-alive P2 hardening
-ebb34e42 docs(plan): scope SUI and keep-alive P2 hardening
-2778a37b Merge pull request #2 from Iksutuy/fix/mic-foreground-background-recognition
-9d3acd20 fix(recognition): keep microphone foreground state for background SpeechRecognizer
-e501ff5a Merge pull request #1 from Iksutuy/feat/sui-keepalive
-dd778206 fix(keepalive): recognize SUI for enhanced keep-alive
-```
+> 注：`upstream/main` `03628dc7` 位于 v4.7.2 tag `7d70c468` 之后 13 个提交（设置 UI/JVM21 等），本次按“同步 upstream/main”决策一并合入；`CHANGELOG` 的 v4.7.2 段不包含这些 post-tag 改动，下次发版需补充说明。
 
-**怎么读这个结论**：`upstream-only = 0` 且 merge-base 就是 `upstream/main`，说明上游全部历史已经在 fork 中，当前不存在“上游有而 fork 没有”的提交。今后上游继续前进时：只改上游、fork 没碰的文件会干净合入；**只有双方都改了同一文件/同一 hunk 才产生冲突**。第 2 节按 fork 的 30 个变更文件与上游历史触达次数预测热点；当前 0 冲突不代表下一次一定 0 冲突。
+### 本次同步验证（2026-12-24）
 
-> **工具状态（重要，待批准）**：把 Python 工具迁移为 Gradle `:scripts` Kotlin CLI（`upstream-status`、`generate-app-icons --check`、`prune-silero-vad`、`rebuild-foxlet`、`scripts/README.md`）的方案目前**待批准、尚未在本分支实现**：`settings.gradle.kts` 仍只有 `include(":app")`，`scripts/` 仍只有上游的 `generate_app_icons.py`、`prune_silero_vad.py`。下文 `./gradlew.bat :scripts:run ...` 均为**迁移落地后的目标入口**，并给出当前可用的 git/Python 等价操作；迁移前不要把它们当成已存在，也不要把 Python 重写混入同步 PR。
-
-迁移落地后的目标入口（`scripts/README.md` 将记录细节）：
-
-```powershell
-./gradlew.bat :scripts:run --args="upstream-status --fetch"
-./gradlew.bat :scripts:run --args="generate-app-icons --check"
-./gradlew.bat :scripts:run --args="prune-silero-vad <source> <dest>"
-./gradlew.bat :scripts:run --args="rebuild-foxlet"
-```
-
-当前等价：审计用第 3 节 git 命令；图标检查用 `python scripts/generate_app_icons.py` 后 `git diff --exit-code`；`prune-silero-vad`/`rebuild-foxlet` 分别对应现有 `scripts/prune_silero_vad.py` 与 `app/libs/foxlet/rebuild.py`，仅在 VAD/Foxlet 更新时使用，不属于每次同步的必跑项。
+- `git merge-base --is-ancestor upstream/main HEAD`：退出 0；`git diff --check`：通过；合并后无冲突标记。
+- 版本推进：`app/build.gradle.kts` 为 `versionName = "4.7.2-sui.1"`、`versionCode = 185`；`version.json` 发布前保持 fork 当前内容，发布成功后由 release workflow 更新；PR 合并前未创建 tag/release。
+- 构建/格式：JDK 21 + Android SDK 37.2 + build-tools 37.0.0（工作区副本）+ Gradle 9.9.3 + Kotlin 2.5.0；`./gradlew :app:compileDebugKotlin :app:ktlintMainSourceSetCheck --no-daemon` 通过（`--rerun-tasks` 时主源码编译/ktlint 亦通过）。
+- 单测：完整 `:app:testDebugUnitTest` 仍被既有无关测试源编译错误阻塞（`AsrVendorRegistryTest`/`CurrentAsrConstructionBaseline`、`VadDetectorTuningTest`、`InputConnectionHelperStreamingPreviewTest`、`KeyboardLayoutBundleTest`，与知识库基线一致）；使用临时源集过滤运行 fork 相关纯 JVM 测试共 5 个测试类 18 个用例，全部通过（`DashscopeRecognitionWorkspaceTest` 3、`DashScopePrefsCompatTest` 10、`SuiInitStateTest` 3、`RecoveryLaunchGateTest` 1、`StableForegroundTimerPolicyTest` 1）。未修改仓库测试文件或门禁。
+- 未运行 `assembleRelease`；无真机验证。
 
 ## 2. 冲突热点与处理规则
 
-分级依据：`git diff --name-status upstream/main..origin/main` 的 30 个文件（fork 侧改动量/耦合度）+ 上游历史触达次数。**触达数** = `git rev-list --count upstream/main -- <path>`，表示上游历史改过该文件的提交数；**不是**“最近 200 个上游提交内”。`git log -n 200` 对 `app/build.gradle.kts` 也是 191，未触顶。上游当前无独有提交，下表是**未来同步的预测**。
+分级依据：`git diff --name-status upstream/main..HEAD` 的 58 个文件（fork 侧改动量/耦合度）+ 上游历史触达次数。**触达数** = `git rev-list --count upstream/main -- <path>`，表示上游历史改过该文件的提交数；**不是**“最近 200 个上游提交内”。`git log -n 200` 对 `app/build.gradle.kts` 也是 195，未触顶。上游当前无独有提交，下表是**未来同步的预测**。
 
 | 级别 | 文件（上游触达） | Fork 改动 / 关键不变量 | 解决规则 |
 |---|---|---|---|
 | 高 | `ui/floating/`：`FloatingKeepAliveService.kt`(11)、`KeepAliveCoordinator.kt`(1)、`PrivilegedAccessManager.kt`(3)、`PrivilegedAccessibilityRecovery.kt`(1)、`PrivilegedKeepAliveUserService.kt`(1) | SUI 直连 + P2 看门狗/普通前台自愈；fork 改动集中、上游易改同一生命周期 | 逐 hunk 重放 fork 改动；禁止整文件 `--ours/--theirs`；保留 SUI 分支、journal key、重试/代次/owner 校验；上游改签名时同步改 fork 调用方 |
 | 高 | `api/AsrRecognitionService.kt`(48) | 录音前进入 microphone 前台；保活开启时跨会话保持；异常/超时/销毁清理 | 先合入上游识别修复，再重放 `RecognitionMicForeground` 调用、`shouldKeepMicForeground` 与全部清理路径 |
-| 高 | `AndroidManifest.xml`(64) | `AsrRecognitionService` 增加 `android:foregroundServiceType="microphone"` | 保留该属性与 `FOREGROUND_SERVICE_MICROPHONE`/`SPECIAL_USE` 权限；合并上游新增 service/alias；若上游改图标则重跑生成器 |
+| 高 | `AndroidManifest.xml`(65) | `AsrRecognitionService` 增加 `android:foregroundServiceType="microphone"` | 保留该属性与 `FOREGROUND_SERVICE_MICROPHONE`/`SPECIAL_USE` 权限；合并上游新增 service/alias；若上游改图标则重跑生成器 |
 | 高 | `res/values*/strings_floating.xml`（5 个 locale；上游 31/31/30/30/14） | 3 条 SUI 提示 + 4 个麦克风通知字符串 | 5 个文件全部保留；上游新增 key 一并保留；SUI 文案不能退回“仅 Porter/Shizuku” |
 | 高 | `OtherSettingsActions.kt`(5)、`OtherSettingsScreen.kt`(16) | 前置检查改 `suspend`；SUI 可用时优先 SUI，不直接判 root | 保留 `suspend` 签名、`isServiceGranted(context)` 与 `isSuiAvailable` 顺序；合并上游设置项 |
-| 中 | `app/build.gradle.kts`(191) | `versionName = "4.7.1-sui.3"`、`versionCode = 183`、`dev.rikka.shizuku:api:13.1.5` 及注释 | 保留 Shizuku API 依赖；versionName 改为 `<上游>-sui.N`；versionCode 递增；合入上游依赖/构建改动，不保留旧版号 |
+| 中 | `app/build.gradle.kts`(195) | `versionName = "4.7.2-sui.1"`、`versionCode = 185`、`dev.rikka.shizuku:api:13.1.5` 及注释 | 保留 Shizuku API 依赖；本次已按规则推进到 `4.7.2-sui.1` / `185`；后续发版改为 `<上游>-sui.N` 并递增 versionCode；合入上游依赖/构建改动 |
 | 中 | `proguard-rules.pro`(11) | 保留 `PrivilegedKeepAliveUserService` 及 `rikka.shizuku`/`rikka.sui`/`moe.shizuku` 反射规则 | 追加/保留 fork 规则，不删上游规则；缺 keep 会导致 SUI 反射构造/`newProcess` 失败 |
 | 中 | `App.kt`(25) | `SuiPrivilegedBackend.init(this)`，且位于 `KeepAliveCoordinator.init(this)` 之前 | 保留初始化及顺序；合并上游其他启动初始化 |
 | 中 | `README.md`(71)、`README_EN.md`(52) | 末尾新增“测试分支：SUI / 保活 P2 加固”段 | 中英同步；保留 fork 段与 release 链接；上游 README 改动合入，必要时移动段落位置 |
@@ -80,7 +54,7 @@ dd778206 fix(keepalive): recognize SUI for enhanced keep-alive
 | 中 | `settings.gradle.kts`(6) | 当前无差异；仅 `:scripts` 迁移落地后才加 `include(":scripts")` | 当前不要改；迁移落地后保留 `:app` 并追加 `:scripts`；迁移 PR 与同步 PR 分开 |
 | 中 | `.gitignore`(34) | 增加 `.kotlin` | 保留 `.kotlin` 与上游条目；`.superpowers/`、`dist/`、`app/build`、`release-artifacts` 不提交 |
 | 低 | fork 新增：`SuiPrivilegedBackend.kt`、`SuiInitState.kt`、`RecognitionMicForeground.kt`、3 个测试（`RecoveryLaunchGateTest`、`StableForegroundTimerPolicyTest`、`SuiInitStateTest`）、`docs/superpowers/` 2 个文档、`UPSTREAM_SYNC.md` | 上游均 0 触达（`git rev-list --count upstream/main -- <path>` = 0） | 保留，不要被同步删除；若上游新增同名路径再人工合并 |
-| 低 | 共享上游基础设施（**不是 fork-only**）：`scripts/generate_app_icons.py`(1)、`scripts/prune_silero_vad.py`(1)、`app/libs/foxlet/rebuild.py`(1)、`.github/workflows/release-on-version-bump.yml`(24)、`version.json`(163) | 当前与上游逐字节一致；上游近期有改动：`d149cb57`（图标）、`112b7b8e`（VAD）、`6dd7a33f`（`app/libs/foxlet/rebuild.py`）、`b5ffbc4b` 等（workflow） | 上游改动直接合入；`:scripts` 迁移待批准，替换/删除 Python 前先对齐上游版本，否则制造新的 fork 分歧；`version.json` 由发布自动更新，不在同步 PR 手改 |
+| 低 | 共享上游基础设施（**不是 fork-only**）：`scripts/generate_app_icons.py`(1)、`scripts/prune_silero_vad.py`(1)、`app/libs/foxlet/rebuild.py`(1)、`.github/workflows/release-on-version-bump.yml`(24)、`version.json`(164) | 共享基础设施，但 fork 已对 release workflow 做版本后缀/仓库分支适配，`version.json` 也保持 fork 当前发布内容（发布后由 workflow 更新），**非逐字节一致**；上游近期有改动：`d149cb57`（图标）、`112b7b8e`（VAD）、`6dd7a33f`（`app/libs/foxlet/rebuild.py`）、`b5ffbc4b` 等（workflow） | 上游改动直接合入；`:scripts` 迁移待批准，替换/删除 Python 前先对齐上游版本，否则制造新的 fork 分歧；`version.json` 由发布自动更新；本次发布前保留 fork 当前内容（4.7.1-sui.4/184），合并发布后更新为 4.7.2-sui.1 |
 
 ### 2.1 高优先级不变量（逐项核对）
 
@@ -154,7 +128,7 @@ git status --short
 git commit
 ```
 
-6. **验证**：执行第 4 节；按第 5 节更新 `CHANGELOG*.md`、`README*.md` 与 `app/build.gradle.kts` 的版本号（`version.json` 不手改），并刷新本文第 1 节审计数字（日期、commit、计数、merge-tree）。
+6. **验证**：执行第 4 节；按第 5 节更新 `CHANGELOG*.md`、`README*.md` 与 `app/build.gradle.kts` 的版本号（`version.json` 不手改），并刷新本文第 1 节审计数字（日期、commit、计数、merge-tree）。本次 2026-12-24 同步按第 5 节推进版本到 `4.7.2-sui.1` / `185`，合并 main 后由 release workflow 构建发布；`version.json` 由发布自动更新。
 
 7. **推送、PR、合并**：
 
@@ -185,7 +159,7 @@ $env:GRADLE_OPTS = "-Xmx5g"; ./gradlew.bat :app:assembleRelease   # Git Bash: GR
 ```
 
 - **图标检查当前回退**（现有脚本没有 `--check`，生成是幂等的）：先 `python scripts/generate_app_icons.py`，再 `git diff --exit-code -- app/src/main/res-app-icons app/src/main/AndroidManifest.xml`；无 diff 即通过。
-- **单测说明**：`:scripts:test` 属于 `scripts` 模块，与 `app` 单测是两套。全量 `:app:testDebugUnitTest` 目前被**既有无关测试源 API 不匹配**阻塞（`4.7.1-sui.3` 验证记录）；同步 PR 只需聚焦 `ui.floating` 测试（必要时沿用既有隔离方式），**不要在同步 PR 顺手修无关测试**。
+- **单测说明**：`:scripts:test` 属于 `scripts` 模块，与 `app` 单测是两套。全量 `:app:testDebugUnitTest` 目前被**既有无关测试源 API 不匹配**阻塞（`4.7.1-sui.3` 起记录）；同步 PR 只需聚焦 `ui.floating` 测试（必要时沿用既有隔离方式），**不要在同步 PR 顺手修无关测试**。
 - **Release 构建**：默认堆会 OOM，需 `GRADLE_OPTS=-Xmx5g`；签名由 `KEYSTORE_FILE`/`KEYSTORE_PASSWORD`/`KEY_ALIAS`/`KEY_PASSWORD` 环境变量提供。
 - **APK 检查（用本机 Android SDK 的 `aapt2`/`apksigner`，不要用 adb；不在 PATH 时写完整路径）**：
 
@@ -202,13 +176,13 @@ apksigner verify --print-certs $apk
 
 ## 5. 发布与版本策略
 
-- **版本基线**：同步后以 `upstream/main` 的 `versionName` 为基线加 fork 后缀。例：上游 `4.8.0` → `4.8.0-sui.1`；同一上游基线上的后续 fork 修复依次 `.2`、`.3`。不要保留旧的 `4.7.1-sui.3`。
+- **版本基线**：同步后以 `upstream/main` 的 `versionName` 为基线加 fork 后缀。例：上游 `4.8.0` → `4.8.0-sui.1`；同一上游基线上的后续 fork 修复依次 `.2`、`.3`。本次 2026-12-24 同步按此规则推进到 `4.7.2-sui.1` / `185`（上游 4.7.2 的 184 + fork 后缀 1）。
 - **versionCode**：每次发布严格递增，取 `max(导入的上游 versionCode, 上一个 fork 发布 versionCode) + 1`；必须大于两端已发布版本，保证升级顺序。例：上游 `4.8.0` 的 versionCode 为 `N` → fork `4.8.0-sui.1` 用 `N+1`（若上一 fork 更高则再 +1）。`versionName` 变化本身不触发发布，`versionCode` 变化才触发。
 - **CHANGELOG**：在 `CHANGELOG.md` 与 `CHANGELOG_EN.md` 顶部各加 `## v<versionName> (YYYY-MM-DD)`；同步发布写明“包含上游 X.Y.Z 的哪些变更 + fork 的 SUI/P2 变更”；两语言同步；标题必须是 `## v<versionName>`，工作流据此提取 release notes。
 - **README**：更新 fork 的“测试分支：SUI / 保活 P2 加固”段（版本号、release 链接、验证/未验证说明），中英同步；上游重构 README 时保留该段并放到合适位置。
-- **发布工作流（上游基础设施）**：`.github/workflows/release-on-version-bump.yml` 当前与上游逐字节一致。push `main` 且 `versionCode` 变化时：Java 21、Gradle 构建；有 keystore secrets 时签名构建 `arm64-v8a` + `armeabi-v7a` Release（`app-release-${VERSION}-${ABI}.apk`），无 keystore 时回退 Debug（`app-debug-${VERSION}-${ABI}.apk`）；从 CHANGELOG 提取中英文 notes，创建 `v${VERSION}` Release，并用内联 Python 更新 `version.json` 后提交回 main（`[skip ci]`）。**内联 Python 是上游 CI 基础设施，同步 PR 不要重写**；若要替换应另立变更并评估与上游的分歧。
-- **`version.json` 注意**：工作流把 `download_url` 硬编码为 `https://github.com/BryceWG/BiBi-Keyboard/releases/tag/...`，fork 自动发布后该字段仍指向上游。若要让应用内更新指向 fork，需单独评审；不要在同步 PR 顺手改。同步时通常直接接受上游 `version.json`，不在同步 PR 手改。
-- **本地测试分发 / dist README**：若沿用 `dist/`，把签名 APK 按现有惯例命名复制到 `D:\Project\dist\BiBi-Keyboard-<versionName>-test-<abi>.apk`（如 `BiBi-Keyboard-4.7.1-sui.3-test-arm64-v8a.apk`），并更新工作区 `dist/README.txt`（**不在仓库内，不提交**）：versionName/versionCode、签名与覆盖安装说明、已验证/未验证项、已知问题、Release 链接。当前 `4.7.1-sui.3` 的 versionCode 183 与上游 `4.7.1` 相同，自动发布不会因它触发；下一次同步发布必须递增 versionCode。
+- **发布工作流（上游基础设施）**：`.github/workflows/release-on-version-bump.yml` 与上游同源，但 fork 已做版本后缀与仓库分支适配（非逐字节一致）；同步时合并上游改动并保留 fork 适配。push `main` 且 `versionCode` 变化时：Java 21、Gradle 构建；有 keystore secrets 时签名构建 `arm64-v8a` + `armeabi-v7a` Release（`app-release-${VERSION}-${ABI}.apk`），无 keystore 时回退 Debug（`app-debug-${VERSION}-${ABI}.apk`）；从 CHANGELOG 提取中英文 notes，创建 `v${VERSION}` Release，并用内联 Python 更新 `version.json` 后提交回 main（`[skip ci]`）。**内联 Python 是上游 CI 基础设施，同步 PR 不要重写**；若要替换应另立变更并评估与上游的分歧。
+- **`version.json` 注意**：fork 的 release workflow 使用 `GITHUB_REPOSITORY` 生成 `download_url`，发布后指向 fork；本次同步发布前保留 fork 当前内容，发布成功后由 workflow 更新为 `4.7.2-sui.1`。不要在同步 PR 手改 `version.json`。
+- **本地测试分发 / dist README**：若沿用 `dist/`，把签名 APK 按现有惯例命名复制到 `D:\Project\dist\BiBi-Keyboard-<versionName>-test-<abi>.apk`（如 `BiBi-Keyboard-4.7.2-sui.1-test-arm64-v8a.apk`），并更新工作区 `dist/README.txt`（**不在仓库内，不提交**）：versionName/versionCode、签名与覆盖安装说明、已验证/未验证项、已知问题、Release 链接。当前 `4.7.2-sui.1` 的 versionCode 185 大于上游 `4.7.2` 的 184，合并 main 会触发 release workflow；下次发版继续递增。
 - **release assets**：保持 `app-release-<version>-<abi>.apk` 命名与 `UpdateApkNaming.kt` 一致；两个 ABI 都要出包；保持签名证书与上一版一致。
 
 ## 6. 紧急回退
@@ -227,7 +201,7 @@ git push -u origin revert/upstream-sync-YYYYMMDD
 - **回退后的同步**：merge 提交仍在历史中，`git merge-base --is-ancestor upstream/main origin/main` 仍为 0，但工作树已撤销上游改动；下次重新同步前先 `git revert <revert-commit>`（revert the revert）或在新分支上重新合并新的 `upstream/main`。单纯再次 `git merge upstream/main` **不会**自动恢复已被回退的上游改动（上游提交已是祖先）。重新同步前重跑第 1 节审计。
 - **发布已触发**：优先用修复 PR 前滚，不删除已发布 tag/release、不改写 `main`；必要时用 `workflow_dispatch` 的 `force_release` 重发正确版本，并在 CHANGELOG 与 `dist/README.txt` 记录回退/重发情况。
 
-## 附：本次审计命令（2026-12-20）
+## 附：本次审计命令（2026-12-24）
 
 ```powershell
 git fetch upstream --prune

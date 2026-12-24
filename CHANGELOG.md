@@ -1,5 +1,39 @@
 # 更新日志 / Changelog
 
+## v4.7.2-sui.1 (2026-12-24)
+
+### 新增功能 / 同步
+- **上游同步**：对齐 `BryceWG/BiBi-Keyboard` 当前 `main`（`03628dc7`），包含上游 v4.7.2 功能集合（备份选择与加密、RecognizerIntent、AI 编辑原生模式、StepAudio 2.5 流式识别、混元 Hy ASR 3.0、Gemini Transcribe/Live 与热词、设置页滚动位置；其中部分功能在早期 fork 测试版已提前包含）。
+- **设置 UI 与构建**：合入 v4.7.2 之后 13 个上游提交：Miuix 导航栏、返回手势/预测返回兼容、界面缩放、顶部模糊模式、悬浮底栏、JVM 21，以及 Kotlin 2.5.0 / Gradle 9.9.3 构建更新。
+
+### 改进优化
+- **保留 fork 特性**：SUI 直连与增强/普通保活、后台麦克风前台服务、百炼端点/Workspace ID、fork 发布流程及文档说明。
+- **版本**：`4.7.2-sui.1`，`versionCode=185`。
+
+---
+
+## v4.7.2 (2026-12-23)
+
+### 新增功能
+
+- **备份选择与加密**：导出备份时可选择应用设置、提示词与预设、服务与账号和个人数据，并设置密码加密
+- **RecognizerIntent 支持**：其他应用可通过系统 RecognizerIntent 拉起「说点啥」进行语音识别
+- **AI 编辑原生模式**：AI 编辑新增「识别供应商原生编辑」开关，当前仅在使用 Gemini Transcribe API 时生效，可直接按语音指令编辑文本
+
+### 改进优化
+
+- **StepAudio 流式识别**：StepAudio 新增 stepaudio-2.5-asr-stream 流式模型，支持双向流式识别
+- **腾讯混元 Hy ASR**：接入 Hy ASR 3.0 正式版，独立为「混元 Hy ASR（流式）」类别
+- **Gemini Transcribe 整体翻新**：支持选择内置或自定义 Transcribe 识别模型并多选识别语言；支持使用 Live API 进行流式识别
+- **[Pro] Gemini 与 StepAudio 热词**：Gemini Transcribe Live 与 StepAudio 流式识别支持热词注入
+- **UI 优化**：统一设置页分区卡片、间距与弹窗样式
+
+### 问题修复
+
+- **设置页滚动位置**：从子页面返回后保留此前的滚动位置
+
+---
+
 ## v4.7.1-sui.4 (2026-12-21)
 
 ### 问题修复

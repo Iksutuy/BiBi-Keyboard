@@ -24,6 +24,7 @@ import com.brycewg.asrkb.R
 import com.brycewg.asrkb.asr.AudioQualityMode
 import com.brycewg.asrkb.asr.VoxLock
 import com.brycewg.asrkb.store.Prefs
+import com.brycewg.asrkb.store.Prefs.TopBarBlurMode
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsFeatureExplainerDialog
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsFeatureExplainerDialogState
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsLazyColumn
@@ -34,6 +35,7 @@ import com.brycewg.asrkb.ui.settings.compose.core.SettingsActionController
 import com.brycewg.asrkb.ui.settings.compose.core.SettingsLayoutMetrics
 import com.brycewg.asrkb.ui.settings.compose.model.DropdownOption
 import com.brycewg.asrkb.ui.settings.compose.model.SettingsEntry
+import kotlin.math.roundToInt
 
 internal typealias InputExplainedSwitchHandler = (
     current: Boolean,
@@ -607,6 +609,141 @@ internal fun InputMainUiSettingsSection(
         )
     }
 }
+
+@Composable
+internal fun InputUiFeaturesSettingsSection(
+    uiMode: BibiUiMode,
+    prefs: Prefs,
+    uiState: InputSettingsUiState,
+    onSetPageScale: (Float) -> Unit,
+    onSetPredictiveBack: (Boolean) -> Unit,
+    onSetSwipeBack: (Boolean) -> Unit,
+    onRefreshState: () -> Unit,
+    onApplyExplainedSwitch: InputExplainedSwitchHandler
+) {
+    val context = LocalContext.current
+    val itemCount = 5
+    val minScalePercent = Prefs.SETTINGS_PAGE_SCALE_MIN * 100f
+    val maxScalePercent = Prefs.SETTINGS_PAGE_SCALE_MAX * 100f
+    var showScaleDialog by remember { mutableStateOf(false) }
+    if (showScaleDialog) {
+        UiScaleDialog(
+            uiMode = uiMode,
+            initialPercent = (uiState.pageScale * 100f)
+                .roundToInt()
+                .coerceIn(minScalePercent.toInt(), maxScalePercent.toInt()),
+            onDismiss = { showScaleDialog = false },
+            onConfirm = { percent ->
+                showScaleDialog = false
+                onSetPageScale(percent / 100f)
+                onRefreshState()
+            }
+        )
+    }
+    InputSection(uiMode = uiMode, titleRes = R.string.section_ui_features) {
+        AsrDropdownPreference(
+            id = "settings_top_bar_blur",
+            titleRes = R.string.settings_top_bar_blur,
+            options = listOf(
+                DropdownOption(TopBarBlurMode.Off.id, stringResource(R.string.settings_top_bar_blur_off)),
+                DropdownOption(TopBarBlurMode.Frosted.id, stringResource(R.string.settings_top_bar_blur_frosted)),
+                DropdownOption(TopBarBlurMode.Progressive.id, stringResource(R.string.settings_top_bar_blur_progressive))
+            ),
+            selectedOptionId = uiState.topBarBlurMode,
+            onSelectedOptionChange = { mode ->
+                prefs.settingsTopBarBlurMode = checkNotNull(TopBarBlurMode.fromId(mode))
+                onRefreshState()
+            },
+            index = 0,
+            count = itemCount
+        )
+        InputExplainedSwitch(
+            id = "settings_floating_bottom_bar",
+            titleRes = R.string.settings_floating_bottom_bar,
+            checked = uiState.floatingBottomBar,
+            onToggle = { target ->
+                onApplyExplainedSwitch(
+                    uiState.floatingBottomBar,
+                    target,
+                    R.string.settings_floating_bottom_bar,
+                    R.string.feature_settings_floating_bottom_bar_off_desc,
+                    R.string.feature_settings_floating_bottom_bar_on_desc,
+                    "settings_floating_bottom_bar_explained",
+                    null,
+                    null
+                ) { prefs.settingsFloatingBottomBarEnabled = it }
+            },
+            index = 1,
+            count = itemCount
+        )
+        InputExplainedSwitch(
+            id = "settings_predictive_back",
+            titleRes = R.string.settings_predictive_back,
+            checked = uiState.predictiveBack,
+            onToggle = { target ->
+                onApplyExplainedSwitch(
+                    uiState.predictiveBack,
+                    target,
+                    R.string.settings_predictive_back,
+                    R.string.feature_settings_predictive_back_off_desc,
+                    R.string.feature_settings_predictive_back_on_desc,
+                    "settings_predictive_back_explained",
+                    null,
+                    null
+                ) { onSetPredictiveBack(it) }
+            },
+            index = 2,
+            count = itemCount
+        )
+        InputExplainedSwitch(
+            id = "settings_swipe_back",
+            titleRes = R.string.settings_swipe_back,
+            checked = uiState.swipeBack,
+            onToggle = { target ->
+                onApplyExplainedSwitch(
+                    uiState.swipeBack,
+                    target,
+                    R.string.settings_swipe_back,
+                    R.string.feature_settings_swipe_back_off_desc,
+                    R.string.feature_settings_swipe_back_on_desc,
+                    "settings_swipe_back_explained",
+                    null,
+                    null
+                ) { onSetSwipeBack(it) }
+            },
+            index = 3,
+            count = itemCount
+        )
+        InputSliderPreference(
+            titleRes = R.string.settings_page_scale,
+            valueLabel = { value ->
+                context.getString(
+                    R.string.settings_page_scale_value,
+                    value.roundToInt().coerceIn(minScalePercent.toInt(), maxScalePercent.toInt())
+                )
+            },
+            value = uiState.pageScale * 100f,
+            valueRange = minScalePercent..maxScalePercent,
+            steps = 0,
+            showKeyPoints = true,
+            keyPoints = PAGE_SCALE_SNAP_POINTS_PERCENT,
+            magnetThreshold = PAGE_SCALE_SNAP_THRESHOLD_PERCENT,
+            uiMode = uiMode,
+            highlightId = "settings_page_scale",
+            index = 4,
+            count = itemCount,
+            onClick = { showScaleDialog = true },
+            onValueChange = {},
+            onValueChangeFinished = { value ->
+                onSetPageScale((value / 100f).coerceIn(Prefs.SETTINGS_PAGE_SCALE_MIN, Prefs.SETTINGS_PAGE_SCALE_MAX))
+                onRefreshState()
+            }
+        )
+    }
+}
+
+private val PAGE_SCALE_SNAP_POINTS_PERCENT = listOf(80f, 90f, 100f, 110f, 120f)
+private const val PAGE_SCALE_SNAP_THRESHOLD_PERCENT = 1f
 
 @Composable
 internal fun InputKeyboardUiSettingsSection(

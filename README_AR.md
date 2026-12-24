@@ -27,7 +27,7 @@
   <a href="https://github.com/BryceWG/BiBi-Keyboard/releases"><img src="https://img.shields.io/github/downloads/BryceWG/BiBi-Keyboard/total?style=flat&logo=github&label=Downloads&color=0EA5E9" alt="Downloads"></a>
   <a href="https://github.com/BryceWG/BiBi-Keyboard/stargazers"><img src="https://img.shields.io/github/stars/BryceWG/BiBi-Keyboard?style=flat&logo=github&label=Stars&color=F59E0B" alt="Stars"></a>
   <a href="https://www.android.com/"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android 8.0+"></a>
-  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.4"></a>
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-10B981?style=flat" alt="Apache 2.0 License"></a>
   <a href="https://t.me/+UGFobXqi2bYzMDFl"><img src="https://img.shields.io/badge/Telegram-Community-26A5E4?style=flat&logo=telegram&logoColor=white" alt="Telegram Community"></a>
 </p>
@@ -49,13 +49,13 @@
 
 ## 🩹 ما المشكلات التي يحلّها هذا الفورك؟
 
-هذا فرع اختباري تتم صيانته في [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) (إصدار الاختبار الحالي `4.7.1-sui.3`، مبني على `4.7.1` من المشروع الأصلي وعلى تعديلات لاحقة لم تُنشر بعد). يحافظ هذا الفورك على ميزات BiBi Keyboard وسلوكه الافتراضي، مع تعزيز الحماية من المشكلات الثلاث الأكثر شيوعًا في الاستخدام الفعلي لـ BiBi + Fcitx5-Android (小企鹅) / SpeechRecognizer الخارجي:
+هذا فرع اختباري تتم صيانته في [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) (إصدار الاختبار الحالي `4.7.2-sui.1`، يتضمن تغييرات `4.7.2` من المشروع الأصلي). يحافظ هذا الفورك على ميزات BiBi Keyboard وسلوكه الافتراضي، مع تعزيز الحماية من المشكلات الثلاث الأكثر شيوعًا في الاستخدام الفعلي لـ BiBi + Fcitx5-Android (小企鹅) / SpeechRecognizer الخارجي:
 
 1. **صوت الخلفية يُكتَم بصمت — الضغط المطوّل على مفتاح المسافة لا يُظهر أي موجة صوتية ولا ينتج أي نتيجة**: بعد انتقال BiBi إلى الخلفية ودخوله حالة الخمول (idle)، يُسكِت Android/MIUI `AudioRecord` وفق سياسة AppOps الخاصة بـ `RECORD_AUDIO` أثناء الاستخدام (while-in-use)، وتظهر في السجلات عادةً `App op 27 missing` و`AudioRecordImpl mute`. يجعل هذا الفورك `RecognitionService` يدخل في حالة `FOREGROUND_SERVICE_TYPE_MICROPHONE` قبل التسجيل؛ وتُحافَظ على حالة الواجهة الأمامية هذه عبر الجلسات ما دام "إبقاء التطبيق في الخلفية" أو "إبقاء محسّن" مفعّلًا، وإلا فتُحرَّر في نهاية كل جلسة. كما يتراجع فورك Fcitx المرافق تلقائيًا إلى التسجيل عبر AIDL عندما تكون جلسة SpeechRecognizer جاهزة ولكنها بلا صوت صالح.
 2. **تعذّر على مستخدمي SUI استخدام "إبقاء محسّن"**: SUI وحدة Magisk بلا تطبيق مدير، لذا تُبلِغ خلفية Shizuku في Porter خطأً: "Porter / Shizuku غير متاح ولم يُكتشف root". يتصل هذا الفورك بـ SUI مباشرةً عبر Shizuku API: بعد منح إذن shell لهذا التطبيق في SUI، يمكنه تنفيذ إعدادات الخلفية، وتشغيل خدمة الإبقاء الأمامية، وربط الـ watchdog المميّز كخدمة مستخدم SUI. وتُفضَّل SUI عند توفرها، حتى لا تسلك الأجهزة التي لديها أيضًا `su` من Magisk مسار root بالخطأ.
 3. **دورة حياة الإبقاء/الـ watchdog لم تكن مستقرة**: يصلح هذا الفورك سباقات تهيئة/إعادة اتصال SUI binder، وسباقات جيل العميل القديم في بث استعادة الـ watchdog، وانحباس مخرجات SUI shell أو غياب مهلة لها، وحلقات إعادة التشغيل بعد رفض النظام الصريح لبدء FGS (خدمة الواجهة الأمامية) في الخلفية، وإعادة المحاولات غير المحدودة بعد مهلة غير متوقعة أو تدمير غير متوقع. وعند فشل التشغيل المميّز، يتراجع إلى الإبقاء الأمامي العادي.
 
-النطاق: Android 8.0 أو أحدث (الإصدارات التجريبية موجّهة أساسًا إلى معمارية ARM 64 بت)؛ تستخدم ملفات APK التجريبية شهادة التوقيع التجريبية نفسها المستخدمة في الإصدارات السابقة، ويمكن تثبيتها فوقها. **لا يغيّر** هذا الفورك خدمة التعرّف الصوتي الافتراضية ولا بروتوكول AIDL ولا الميزات الحالية للمشروع الأصلي. التغييرات الكاملة ونتائج التحقق والقيود المعروفة: [CHANGELOG_EN.md](CHANGELOG_EN.md)، و[إصدار v4.7.1-sui.3](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3)، و[PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3). ولا تزال مسارات دورة الحياة P2 تتطلب تحققًا يدويًا على الجهاز.
+النطاق: Android 8.0 أو أحدث (الإصدارات التجريبية موجّهة أساسًا إلى معمارية ARM 64 بت)؛ تستخدم ملفات APK التجريبية شهادة التوقيع التجريبية نفسها المستخدمة في الإصدارات السابقة، ويمكن تثبيتها فوقها. **لا يغيّر** هذا الفورك خدمة التعرّف الصوتي الافتراضية ولا بروتوكول AIDL ولا الميزات الحالية للمشروع الأصلي. التغييرات الكاملة ونتائج التحقق والقيود المعروفة: [CHANGELOG_EN.md](CHANGELOG_EN.md)، و[إصدار v4.7.2-sui.1](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.2-sui.1)، و[PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3). ولا تزال مسارات دورة الحياة P2 تتطلب تحققًا يدويًا على الجهاز.
 
 ## 📱 معاينة الواجهة
 
@@ -200,7 +200,7 @@
 
 | الطبقة | التقنيات المستخدمة |
 | --- | --- |
-| **اللغة والتزامن** | Kotlin 2.4 · Kotlin Coroutines · kotlinx.serialization |
+| **اللغة والتزامن** | Kotlin 2.5 · Kotlin Coroutines · kotlinx.serialization |
 | **منصة Android** | Compile SDK 37 · Target SDK 36 · Min SDK 26 (Android 8.0+) |
 | **الواجهة والسمات** | Jetpack Compose · Material Design 3 (Monet) · Miuix |
 | **الشبكة والمزامنة** | OkHttp 5.5 · SyncClipboard · WebDAV |

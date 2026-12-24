@@ -27,7 +27,7 @@
   <a href="https://github.com/BryceWG/BiBi-Keyboard/releases"><img src="https://img.shields.io/github/downloads/BryceWG/BiBi-Keyboard/total?style=flat&logo=github&label=Downloads&color=0EA5E9" alt="Downloads"></a>
   <a href="https://github.com/BryceWG/BiBi-Keyboard/stargazers"><img src="https://img.shields.io/github/stars/BryceWG/BiBi-Keyboard?style=flat&logo=github&label=Stars&color=F59E0B" alt="Stars"></a>
   <a href="https://www.android.com/"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android 8.0+"></a>
-  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.4"></a>
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-10B981?style=flat" alt="Apache 2.0 License"></a>
   <a href="https://t.me/+UGFobXqi2bYzMDFl"><img src="https://img.shields.io/badge/Telegram-Community-26A5E4?style=flat&logo=telegram&logoColor=white" alt="Telegram Community"></a>
 </p>
@@ -47,13 +47,13 @@
 
 ## 🩹 这个 fork 解决了什么痛点
 
-这是 [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) 维护的测试分支（当前测试版 `4.7.1-sui.3`，基于上游 `4.7.1` 及后续未发版提交）。在保留上游 BiBi Keyboard 功能与默认行为的前提下，本 fork 针对「BiBi + 小企鹅（Fcitx5-Android）/ 外部 SpeechRecognizer」在真机上最常见的三个痛点做了加固：
+这是 [Iksutuy/BiBi-Keyboard](https://github.com/Iksutuy/BiBi-Keyboard) 维护的测试分支（当前测试版 `4.7.2-sui.1`，代码已合入上游 `4.7.2`）。在保留上游 BiBi Keyboard 功能与默认行为的前提下，本 fork 针对「BiBi + 小企鹅（Fcitx5-Android）/ 外部 SpeechRecognizer」在真机上最常见的三个痛点做了加固：
 
 1. **后台语音被系统静音，按住空格没有波形/没有识别结果**：Android/MIUI 会在 BiBi 退到后台并进入 idle 后，按 `RECORD_AUDIO` 的 while-in-use AppOps 策略把 `AudioRecord` 静音（日志常见 `App op 27 missing`、`AudioRecordImpl mute`）。本 fork 让 `RecognitionService` 在录音前进入 `FOREGROUND_SERVICE_TYPE_MICROPHONE` 前台状态；开启「后台保活」或「增强保活」时跨会话保持，未开启时按会话退出；配套的 Fcitx fork 还会在 SpeechRecognizer 就绪但无有效音频时自动回退到 AIDL 录音。
 2. **SUI 用户无法使用增强保活**：SUI 是 Magisk 模块，没有管理器应用，Porter 的 Shizuku 后端会误报「Porter / Shizuku 不可用且未检测到 root」。本 fork 通过 Shizuku API 直接接入 SUI：在 SUI 中给本应用授予 shell 权限后，可执行后台设置、拉起前台保活服务，并把特权看门狗绑定为 SUI 用户服务；SUI 可用时优先走 SUI，避免同时装 Magisk `su` 的设备误走 root。
 3. **保活/看门狗生命周期不够稳**：修复 SUI binder 初始化与重连竞态、看门狗恢复广播的旧客户端代次竞争、SUI shell 输出阻塞/无超时、系统明确拒绝后台 FGS 后反复重启、意外超时/销毁后无界重试等问题；特权启动失败会回退普通前台保活。
 
-适用范围：Android 8.0+（测试版主要面向 64 位 ARM）；测试包使用与旧版一致的测试签名，可覆盖安装。本 fork **不修改**默认语音识别服务、AIDL 协议和上游既有功能；详细改动、验证与已知限制见 [CHANGELOG.md](CHANGELOG.md)、[v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) 与 [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3)。P2 生命周期分支仍需真机验证。
+适用范围：Android 8.0+（测试版主要面向 64 位 ARM）；测试包使用与旧版一致的测试签名，可覆盖安装。本 fork **不修改**默认语音识别服务、AIDL 协议和上游既有功能；详细改动、验证与已知限制见 [CHANGELOG.md](CHANGELOG.md)、[v4.7.2-sui.1 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.2-sui.1) 与 [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3)。P2 生命周期分支仍需真机验证。
 
 开发交接/知识库：[FORK_KNOWLEDGE_BASE.md](FORK_KNOWLEDGE_BASE.md)；上游审计与同步手册：[UPSTREAM_SYNC.md](UPSTREAM_SYNC.md)。
 
@@ -202,7 +202,7 @@
 
 | 层级 | 技术选型 |
 | --- | --- |
-| **语言与并发** | Kotlin 2.4 · Kotlin Coroutines · kotlinx.serialization |
+| **语言与并发** | Kotlin 2.5 · Kotlin Coroutines · kotlinx.serialization |
 | **Android 平台** | Compile SDK 37 · Target SDK 36 · Min SDK 26 (Android 8.0+) |
 | **UI 与主题** | Jetpack Compose · Material Design 3 (Monet) · Miuix |
 | **网络与同步** | OkHttp 5.5 · SyncClipboard · WebDAV |
@@ -217,7 +217,7 @@
 - **普通保活**：FGS 启动独立于 watchdog；特权启动失败回退普通启动；系统明确拒绝后台 FGS 后不再重试；意外超时/销毁按 2s / 10s / 60s 重试，10 分钟最多 3 次，稳定前台 2 分钟后重置。
 - **不变项**：不修改 `AsrRecognitionService` 的麦克风 FGS 策略、默认识别服务或 AIDL 协议。
 
-详细改动与验证证据：[CHANGELOG.md](CHANGELOG.md) · [v4.7.1-sui.3 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.1-sui.3) · [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3)。测试签名与旧版一致，可覆盖安装；P2 生命周期分支尚未真机验证。
+详细改动与验证证据：[CHANGELOG.md](CHANGELOG.md) · [v4.7.2-sui.1 Release](https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.2-sui.1) · [PR #3](https://github.com/Iksutuy/BiBi-Keyboard/pull/3)。测试签名与旧版一致，可覆盖安装；P2 生命周期分支尚未真机验证。
 
 ## 📈 Star History
 
