@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.7.2-sui.1 (2026-12-24)
+
+### New Features / Sync
+- **Upstream sync**: Align with the current `BryceWG/BiBi-Keyboard` `main` (`03628dc7`), including the upstream v4.7.2 feature set (selective encrypted backups, RecognizerIntent, native AI editing, StepAudio 2.5 streaming, Tencent Hunyuan Hy ASR 3.0, Gemini Transcribe/Live with hotwords, settings scroll position; some features were already included in earlier fork test builds).
+- **Settings UI & build**: Merge the 13 upstream commits after v4.7.2: Miuix navigation bars, back-gesture/predictive-back support, adjustable interface scale, top bar blur modes, floating bottom navigation, JVM 21, plus Kotlin 2.5.0 / Gradle 9.9.3 updates.
+
+### Improvements
+- **Fork features preserved**: SUI direct connection and enhanced/ordinary keep-alive, background microphone foreground service, Bailian endpoint/Workspace ID, fork release workflow and documentation.
+- **Version**: `4.7.2-sui.1`, `versionCode=185`.
+
+---
+
 ## v4.7.2 (2026-12-23)
 
 ### New Features
