@@ -39,9 +39,9 @@ Fork 是 BiBi Keyboard 的测试分支，保留上游功能与默认行为，针
 |---|---|
 | Fork `origin/main`（同步前） | `55699908`（Merge PR #14，自动同步 workflow 文档）；同步分支 `chore/sync-upstream-5.0.0-beta.1` |
 | 上游同步目标 | tag `v5.0.0-beta.1` = `e134fde5`；`upstream/main` = `8f2c651f`（tag 后 3 个未合入提交） |
-| Fork merge commit | `21b86d51`（双亲 `55699908` + `e134fde5`） |
+| Fork merge commit | 分支 merge `21b86d51`（双亲 `55699908` + `e134fde5`）；PR #15；main merge `11000ae4` |
 | Fork 相对上游 tag 差异 | 53 files changed, 5377 insertions(+), 168 deletions(-)（含文档/README/插件补丁） |
-| 发布 | 上一发布 `v4.7.2-sui.1`；本次 `v5.0.0-beta.1-sui.1`、`versionCode=186`（合并 main 后由 release workflow 构建；Pre-release，跳过 `version.json`） |
+| 发布 | 上一发布 `v4.7.2-sui.1`；本次 `v5.0.0-beta.1-sui.1`、`versionCode=186` 已发布为 Pre-release（run `52546002519`，含 arm64-v8a/armeabi-v7a APK；按上游 v5 行为跳过 `version.json`，其保持 `4.7.2-sui.1`） |
 | 配套 Fcitx | `v0.4.3`（`Iksutuy/fcitx5-android-bibi-keyboard`） |
 
 Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v5.0.0-beta.1-sui.1

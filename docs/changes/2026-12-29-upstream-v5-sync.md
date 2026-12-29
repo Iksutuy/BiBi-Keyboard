@@ -35,7 +35,12 @@
 - `node --check app/src/main/assets/plugins/scripts/dashscope.bibi-asr.js`：通过。
 - 完整 `:app:compileDebugUnitTestKotlin`：仍被 3 个既有无关测试源编译错误阻塞（`VadDetectorTuningTest`、`InputConnectionHelperStreamingPreviewTest`、`KeyboardLayoutBundleTest`）；未运行完整单元测试。
 
+## 落地结果
+
+- PR #15 已合并到 main（merge commit `11000ae4`）；issue #13 已关闭。
+- Release workflow run `52546002519` 成功：发布 Pre-release `v5.0.0-beta.1-sui.1`（`arm64-v8a` 与 `armeabi-v7a` APK）；按上游 v5 预发布行为未更新 `version.json`（仍为 `4.7.2-sui.1`）。
+- 手动 `upstream-sync.yml` dry run `52549994818` 成功（tag 已是 main 祖先，跳过）。
+
 ## 未决
 
 - 上游 `upstream/main` 在 tag 后的 3 个提交（`fa976c20`、`9c9f420e`、`8f2c651f`）未合入；待上游发布新 Release 或另行决定是否提前同步。
-- 合并后关闭 issue #13，并确认 release workflow 发布 `v5.0.0-beta.1-sui.1`（Pre-release）。
