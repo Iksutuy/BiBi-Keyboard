@@ -61,10 +61,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brycewg.asrkb.R
+import com.brycewg.asrkb.asr.provider.AsrProviderRegistry
 import com.brycewg.asrkb.store.ApiLogStore
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.ui.AsrVendorUi
+import com.brycewg.asrkb.ui.annualreport.AnnualReportDataBuilder
+import com.brycewg.asrkb.ui.annualreport.AnnualReportWindow
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsHomeSearchEntry
 import com.brycewg.asrkb.ui.settings.compose.core.BibiSettingsRoute
 import com.brycewg.asrkb.ui.settings.compose.core.BibiUiMode
@@ -97,11 +101,13 @@ fun SettingsHomeScreen(
     val appContext = context.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
     val prefs = remember(appContext) { Prefs(appContext) }
+    val providerRevision by AsrProviderRegistry.revision.collectAsStateWithLifecycle()
     var homeSnapshot by remember(appContext) {
         mutableStateOf(SettingsHomeSnapshot.placeholder(context))
     }
     var hasRecentApiErrors by remember { mutableStateOf(false) }
     var showProPromo by remember { mutableStateOf(!prefs.proPromoShown) }
+    var annualReportBannerYear by remember { mutableStateOf<Int?>(null) }
     var refreshToken by remember { mutableStateOf(0) }
     val pagerState = rememberPagerState(
         initialPage = selectedTab,
@@ -150,6 +156,9 @@ fun SettingsHomeScreen(
         }
         onDispose(unregister)
     }
+    DisposableEffect(prefs) {
+        onDispose(prefs.observePrimaryAsrProvider { refreshToken++ })
+    }
     val view = LocalView.current
     DisposableEffect(view) {
         val listener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
@@ -162,7 +171,7 @@ fun SettingsHomeScreen(
             }
         }
     }
-    LaunchedEffect(refreshToken) {
+    LaunchedEffect(refreshToken, providerRevision, context) {
         showProPromo = !prefs.proPromoShown
         val loaded = withContext(Dispatchers.IO) {
             SettingsHomeLoadedState(
@@ -175,6 +184,12 @@ fun SettingsHomeScreen(
         }
         if (hasRecentApiErrors != loaded.hasRecentApiErrors) {
             hasRecentApiErrors = loaded.hasRecentApiErrors
+        }
+        val loadedBannerYear = withContext(Dispatchers.IO) {
+            resolveAnnualReportBannerYear(prefs)
+        }
+        if (annualReportBannerYear != loadedBannerYear) {
+            annualReportBannerYear = loadedBannerYear
         }
     }
 
@@ -245,6 +260,22 @@ fun SettingsHomeScreen(
                 onClick = { onPushRoute(BibiSettingsRoute.Search) },
                 modifier = searchBarPadding.fillMaxWidth()
             )
+            val bannerYear = annualReportBannerYear
+            if (bannerYear != null) {
+                AnnualReportHomeCard(
+                    year = bannerYear,
+                    uiMode = uiMode,
+                    onOpen = {
+                        prefs.dismissedAnnualReportYear = bannerYear
+                        annualReportBannerYear = null
+                        onPushRoute(BibiSettingsRoute.AnnualReport(bannerYear))
+                    },
+                    onDismiss = {
+                        prefs.dismissedAnnualReportYear = bannerYear
+                        annualReportBannerYear = null
+                    }
+                )
+            }
             if (showProPromo) {
                 ProPromoHomeCard(
                     uiMode = uiMode,
@@ -291,6 +322,108 @@ fun SettingsHomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun AnnualReportHomeCard(
+    year: Int,
+    uiMode: BibiUiMode,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .padding(
+            start = SettingsLayoutMetrics.PageHorizontalPadding,
+            top = SettingsLayoutMetrics.PageVerticalPadding,
+            end = SettingsLayoutMetrics.PageHorizontalPadding
+        )
+    when (uiMode) {
+        BibiUiMode.Material -> Card(
+            onClick = onOpen,
+            modifier = modifier,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            AnnualReportHomeCardContent(year, uiMode, onDismiss)
+        }
+
+        BibiUiMode.Miuix -> MiuixCard(modifier = modifier) {
+            AnnualReportHomeCardContent(year, uiMode, onDismiss, onOpen)
+        }
+    }
+}
+
+@Composable
+private fun AnnualReportHomeCardContent(
+    year: Int,
+    uiMode: BibiUiMode,
+    onDismiss: () -> Unit,
+    onOpen: (() -> Unit)? = null
+) {
+    val dismissLabel = stringResource(R.string.annual_report_banner_dismiss)
+    Row(
+        modifier = Modifier.padding(
+            start = SettingsLayoutMetrics.ComponentSpacing,
+            end = 4.dp,
+            top = SettingsLayoutMetrics.ComponentSpacing,
+            bottom = SettingsLayoutMetrics.ComponentSpacing
+        ),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            when (uiMode) {
+                BibiUiMode.Material -> Icon(Icons.Rounded.BarChart, contentDescription = null)
+                BibiUiMode.Miuix -> MiuixIcon(Icons.Rounded.BarChart, contentDescription = null)
+            }
+            Column(modifier = Modifier.padding(horizontal = SettingsLayoutMetrics.ComponentSpacing / 2)) {
+                when (uiMode) {
+                    BibiUiMode.Material -> {
+                        Text(
+                            stringResource(R.string.annual_report_banner_title, year),
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                        Text(
+                            stringResource(R.string.annual_report_banner_summary),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    BibiUiMode.Miuix -> {
+                        MiuixText(
+                            stringResource(R.string.annual_report_banner_title, year),
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                        MiuixText(
+                            stringResource(R.string.annual_report_banner_summary),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.footnote1
+                        )
+                    }
+                }
+            }
+        }
+        when (uiMode) {
+            BibiUiMode.Material -> IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.Close, contentDescription = dismissLabel)
+            }
+
+            BibiUiMode.Miuix -> MiuixIconButton(onClick = onDismiss) {
+                MiuixIcon(Icons.Rounded.Close, contentDescription = dismissLabel)
+            }
+        }
+    }
+}
+
+private fun resolveAnnualReportBannerYear(prefs: Prefs): Int? {
+    val year = AnnualReportWindow.resolveReportYear() ?: return null
+    if (prefs.disableUsageStats) return null
+    if (prefs.dismissedAnnualReportYear == year) return null
+    return year.takeIf { AnnualReportDataBuilder.hasMinimumDataForYear(prefs, it) }
 }
 
 @Composable
@@ -617,7 +750,7 @@ private fun inputControlSummary(context: Context, prefs: Prefs): String = contex
 private fun asrSummary(context: Context, prefs: Prefs): String = context.getString(
     R.string.home_summary_asr_format,
     enabledSummary(context, prefs.recordingAutoStopMode != Prefs.RecordingAutoStopMode.MANUAL),
-    AsrVendorUi.name(context, prefs.asrVendor)
+    AsrVendorUi.providerName(context, prefs.primaryProviderId.value)
 )
 
 private fun aiSummary(context: Context, prefs: Prefs): String {

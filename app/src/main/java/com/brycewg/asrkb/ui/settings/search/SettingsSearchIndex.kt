@@ -8,9 +8,14 @@ package com.brycewg.asrkb.ui.settings.search
 import android.content.Context
 import androidx.annotation.StringRes
 import com.brycewg.asrkb.R
-import com.brycewg.asrkb.asr.AsrVendor
 import com.brycewg.asrkb.asr.LlmVendor
-import com.brycewg.asrkb.ui.AsrVendorUi
+import com.brycewg.asrkb.asr.provider.AsrProviderRegistry
+import com.brycewg.asrkb.asr.provider.ConfigFieldType
+import com.brycewg.asrkb.asr.provider.LegacyVendorIdMapper
+import com.brycewg.asrkb.asr.provider.ProviderCapability
+import com.brycewg.asrkb.asr.provider.ProviderConfigUi
+import com.brycewg.asrkb.asr.provider.isLocalSherpaProvider
+import com.brycewg.asrkb.asr.provider.resolveText
 import com.brycewg.asrkb.ui.settings.compose.core.BibiSettingsRoute
 import java.util.Locale
 
@@ -47,7 +52,10 @@ object SettingsSearchIndex {
         }
 
         baseEntries().forEach { add(it.toSearchEntry(context)) }
-        asrVendorEntries(context).forEach(::add)
+        asrProviderEntries(context).forEach(::add)
+        providerConfigEntries(context).forEach(::add)
+        localPluginEntries(context).forEach(::add)
+        localPluginConfigEntries(context).forEach(::add)
         llmVendorEntries(context).forEach(::add)
 
         return unique.values.toList()
@@ -59,7 +67,7 @@ object SettingsSearchIndex {
         val route: BibiSettingsRoute,
         @param:StringRes @field:StringRes val sectionTitleRes: Int? = null,
         val keywords: List<String> = emptyList(),
-        val forceAsrVendorId: String? = null,
+        val targetEntryId: String? = null,
         val forceLlmVendorId: String? = null
     ) {
         fun toSearchEntry(context: Context): SettingsSearchEntry = SettingsSearchEntry(
@@ -67,9 +75,8 @@ object SettingsSearchIndex {
             sectionPath = sectionTitleRes?.let { listOf(context.getString(it)) }.orEmpty(),
             screenTitleResId = screenTitleRes,
             composeRoute = route,
-            targetEntryId = context.resources.getResourceEntryName(titleRes).toTargetEntryId(),
+            targetEntryId = targetEntryId ?: context.resources.getResourceEntryName(titleRes).toTargetEntryId(),
             keywords = keywords,
-            forceAsrVendorId = forceAsrVendorId,
             forceLlmVendorId = forceLlmVendorId
         )
     }
@@ -106,6 +113,7 @@ object SettingsSearchIndex {
             add(DeclarativeEntry(vendor.titleRes, R.string.title_translation_settings, BibiSettingsRoute.Translation, keywords = listOf("translation", "翻译")))
         }
         addInputEntries()
+        addRemoteAsrEntries()
         addFloatingEntries()
         addAsrEntries()
         addAiEntries()
@@ -148,6 +156,78 @@ object SettingsSearchIndex {
         item(R.string.label_upload_audio_compression, R.string.section_audio_and_link)
         item(R.string.label_headset_mic_priority, R.string.section_audio_and_link)
         item(R.string.label_external_ime_link_aidl, R.string.section_audio_and_link, "aidl")
+    }
+
+    private fun MutableList<DeclarativeEntry>.addRemoteAsrEntries() {
+        val route = BibiSettingsRoute.RemoteAsr
+        val screen = R.string.remote_asr_title
+        fun item(@StringRes title: Int, vararg keywords: String) {
+            add(DeclarativeEntry(title, screen, route, keywords = keywords.toList()))
+        }
+        item(
+            R.string.remote_asr_title,
+            "remote",
+            "asr",
+            "server",
+            "http",
+            "websocket",
+            "远程",
+            "语音服务",
+            "服务端",
+            "遠端",
+            "リモート",
+            "خادم"
+        )
+        item(
+            R.string.remote_asr_port_title,
+            "port",
+            "listen",
+            "端口",
+            "监听",
+            "監聽",
+            "ポート",
+            "منفذ"
+        )
+        item(
+            R.string.remote_asr_token_title,
+            "token",
+            "auth",
+            "bearer",
+            "令牌",
+            "访问令牌",
+            "金鑰",
+            "トークン",
+            "رمز"
+        )
+        item(
+            R.string.remote_asr_allow_no_auth_title,
+            "no auth",
+            "noauth",
+            "without token",
+            "unauthenticated",
+            "无鉴权",
+            "免鉴权",
+            "認証なし",
+            "بدون مصادقة"
+        )
+        item(
+            R.string.remote_asr_notification_title,
+            "notification",
+            "notifications",
+            "foreground",
+            "persistent",
+            "keep alive",
+            "常驻通知",
+            "通知",
+            "前台保活",
+            "通知栏",
+            "常駐通知",
+            "通知欄",
+            "通知バー",
+            "バックグラウンド",
+            "إشعار",
+            "دائم"
+        )
     }
 
     private fun MutableList<DeclarativeEntry>.addUiSettingsEntries() {
@@ -287,108 +367,89 @@ object SettingsSearchIndex {
         fun item(
             @StringRes title: Int,
             @StringRes section: Int,
-            vararg keywords: String,
-            forceAsrVendorId: String? = null
+            vararg keywords: String
         ) {
-            add(DeclarativeEntry(title, screen, route, section, keywords.toList(), forceAsrVendorId))
+            add(
+                DeclarativeEntry(
+                    title,
+                    screen,
+                    route,
+                    section,
+                    keywords.toList()
+                )
+            )
         }
         item(R.string.label_recording_auto_stop_mode, R.string.section_silence_autostop, "auto stop", "判停")
         item(R.string.label_auto_stop_silence, R.string.label_auto_stop_silence)
         item(R.string.label_silence_window_ms, R.string.label_auto_stop_silence)
         item(R.string.label_silence_sensitivity, R.string.label_auto_stop_silence, "vad", "判停", "灵敏度")
         item(R.string.label_recording_max_duration, R.string.section_silence_autostop, "maximum duration", "最长")
+        item(
+            R.string.asr_provider_manager_entry,
+            R.string.asr_provider_manager_section,
+            "plugins",
+            "provider order",
+            "插件",
+            "供应商管理"
+        )
+        add(
+            DeclarativeEntry(
+                titleRes = R.string.asr_plugin_market_title,
+                screenTitleRes = R.string.title_asr_settings,
+                route = BibiSettingsRoute.AsrPluginMarket,
+                sectionTitleRes = R.string.asr_provider_manager_section,
+                keywords = listOf("plugin", "plugins", "market", "插件", "插件市场", "市场")
+            )
+        )
         item(R.string.label_asr_vendor, R.string.label_asr_vendor, "recommendation", "language", "推荐", "语言", "星标")
         item(
-            R.string.label_deepseek_api_key,
+            R.string.local_model_section_title,
             R.string.label_asr_vendor,
-            "deepseek",
-            "ASR",
-            forceAsrVendorId = AsrVendor.DeepSeek.id
+            "local model",
+            "offline",
+            "本地模型",
+            "离线",
+            "plugin"
         )
         item(
-            R.string.label_volc_asr_model,
+            R.string.local_model_variant_label,
             R.string.label_asr_vendor,
-            "豆包",
-            "火山",
-            "streaming",
-            "file",
-            "V1",
-            "V2",
-            "极速",
-            "doubao",
-            "volc",
-            forceAsrVendorId = AsrVendor.Volc.id
+            "variant",
+            "model version",
+            "模型版本",
+            "变体"
         )
         item(
-            R.string.label_gemini_asr_mode,
+            R.string.local_model_status_label,
             R.string.label_asr_vendor,
-            "Gemini",
-            "原生多模态",
-            "Native Multimodal",
-            "Transcribe",
-            "Transcribe API",
-            forceAsrVendorId = AsrVendor.Gemini.id
+            "download",
+            "import",
+            "zip",
+            "下载",
+            "导入",
+            "模型状态"
         )
         item(
-            R.string.label_gemini_model,
+            R.string.local_model_download,
             R.string.label_asr_vendor,
-            "Gemini",
-            "Transcribe",
-            "gemini-transcribe-1",
-            "gemini-transcribe-live-1",
-            "gemini-3.5-transcribe",
-            "gemini-3.5-transcribe-live",
-            "Live API",
-            "WebSocket",
-            "BidiGenerateContent",
-            forceAsrVendorId = AsrVendor.Gemini.id
+            "download",
+            "model",
+            "下载模型"
         )
         item(
-            R.string.label_gemini_transcribe_live,
+            R.string.local_model_import,
             R.string.label_asr_vendor,
-            "Gemini",
-            "Live API",
-            "WebSocket",
-            "BidiGenerateContent",
-            forceAsrVendorId = AsrVendor.Gemini.id
+            "import",
+            "zip",
+            "导入模型"
         )
         item(
-            R.string.label_gemini_transcribe_language,
+            R.string.local_model_clear,
             R.string.label_asr_vendor,
-            "BCP-47",
-            forceAsrVendorId = AsrVendor.Gemini.id
-        )
-        item(
-            R.string.label_gemini_transcribe_smart,
-            R.string.label_asr_vendor,
-            "verbatim",
-            "smart",
-            "润色",
-            forceAsrVendorId = AsrVendor.Gemini.id
-        )
-        item(
-            R.string.label_dash_keep_dialect,
-            R.string.label_asr_vendor,
-            "keep_dialect",
-            "方言",
-            "dialect",
-            forceAsrVendorId = AsrVendor.DashScope.id
-        )
-        item(
-            R.string.label_dash_auto_polish,
-            R.string.label_asr_vendor,
-            "disfluency",
-            "润色",
-            "polish",
-            forceAsrVendorId = AsrVendor.DashScope.id
-        )
-        item(
-            R.string.label_dash_custom_endpoint,
-            R.string.label_asr_vendor,
-            "endpoint",
-            "custom",
-            "端点",
-            forceAsrVendorId = AsrVendor.DashScope.id
+            "clear",
+            "delete",
+            "清除模型",
+            "删除"
         )
         item(R.string.label_backup_asr_vendor, R.string.label_backup_asr_engine)
         item(R.string.label_backup_asr_timeout_sensitivity, R.string.label_backup_asr_engine)
@@ -403,6 +464,46 @@ object SettingsSearchIndex {
         }
         item(R.string.label_ai_post_process_enabled, R.string.section_post_process_scope)
         item(R.string.label_postproc_typewriter_enabled, R.string.section_post_process_scope)
+        add(
+            DeclarativeEntry(
+                titleRes = R.string.label_postproc_input_context_enabled,
+                screenTitleRes = screen,
+                route = route,
+                sectionTitleRes = R.string.section_post_process_scope,
+                keywords = listOf(
+                    "input context",
+                    "context",
+                    "输入框上下文",
+                    "输入框上下文辅助",
+                    "輸入框上下文",
+                    "入力欄のコンテキスト",
+                    "سياق حقل الإدخال"
+                ),
+                targetEntryId = "postproc_input_context"
+            )
+        )
+        add(
+            DeclarativeEntry(
+                titleRes = R.string.label_app_prompt_switch,
+                screenTitleRes = screen,
+                route = route,
+                sectionTitleRes = R.string.section_post_process_scope,
+                keywords = listOf(
+                    "app prompt",
+                    "app-specific prompt",
+                    "per-app prompt",
+                    "应用专属Prompt",
+                    "应用专属 Prompt",
+                    "應用專屬 Prompt",
+                    "アプリ専用プロンプト",
+                    "موجّه خاص بالتطبيق",
+                    "remote app",
+                    "远程语音",
+                    "桌面应用"
+                ),
+                targetEntryId = "app_prompt_settings"
+            )
+        )
         item(R.string.title_ai_skip_under, R.string.section_post_process_scope)
         item(R.string.label_ai_edit_default_use_last_asr, R.string.section_ai_edit)
         item(R.string.label_ai_edit_native_enabled, R.string.section_ai_edit, "Gemini", "Transcribe")
@@ -468,6 +569,16 @@ object SettingsSearchIndex {
             R.string.section_prompt_selection_model,
             "selector model",
             "选择模型"
+        )
+        add(
+            DeclarativeEntry(
+                titleRes = R.string.label_prompt_selection_jev_threshold,
+                screenTitleRes = screen,
+                route = route,
+                sectionTitleRes = R.string.section_prompt_selection_model,
+                keywords = listOf("threshold", "confidence", "jev", "阈值", "置信度", "决策模型"),
+                targetEntryId = "prompt_selection_jev_threshold"
+            )
         )
     }
 
@@ -567,19 +678,121 @@ object SettingsSearchIndex {
         item(R.string.about_last_7_days, "daily", "每日", "最近")
     }
 
-    private fun asrVendorEntries(context: Context): List<SettingsSearchEntry> {
+    private fun asrProviderEntries(context: Context): List<SettingsSearchEntry> {
         val section = context.getString(R.string.label_asr_vendor)
-        return AsrVendorUi.ordered().map { vendor ->
+        return AsrProviderRegistry.descriptors.map { descriptor ->
+            val isLocal = descriptor.isLocalSherpaProvider ||
+                ProviderCapability.LOCAL in descriptor.capabilities
+            val keywords = buildList {
+                add(descriptor.id.value)
+                descriptor.legacyIds.forEach(::add)
+                LegacyVendorIdMapper.legacyVendorFor(descriptor.id)?.let { add(it.id) }
+                if (isLocal) {
+                    add("local")
+                    add("offline")
+                    add("本地")
+                    add("离线")
+                    add("plugin")
+                }
+            }
             SettingsSearchEntry(
-                title = AsrVendorUi.name(context, vendor),
+                title = descriptor.displayName.resolveText(context)
+                    .ifBlank { descriptor.id.value },
                 sectionPath = listOf(section),
                 screenTitleResId = R.string.title_asr_settings,
                 composeRoute = BibiSettingsRoute.Asr,
                 targetEntryId = "asr_vendor",
-                keywords = listOf(vendor.id),
-                forceAsrVendorId = vendor.id
+                keywords = keywords,
+                forceProviderId = descriptor.id.value
             )
         }
+    }
+
+    private fun providerConfigEntries(context: Context): List<SettingsSearchEntry> {
+        val vendorSection = context.getString(R.string.label_asr_vendor)
+        return AsrProviderRegistry.descriptors
+            .filterNot { it.isLocalSherpaProvider }
+            .flatMap { descriptor ->
+                val pluginName = descriptor.displayName.resolveText(context)
+                    .ifBlank { descriptor.id.value }
+                val fields = (descriptor.configUi as? ProviderConfigUi.Schema)
+                    ?.fields
+                    .orEmpty()
+                fields.mapNotNull { field ->
+                    if (field.type == ConfigFieldType.ACTION_LINK) return@mapNotNull null
+                    val title = field.label.resolveText(context)
+                    if (title.isBlank()) return@mapNotNull null
+                    val keywords = buildList {
+                        add(field.key)
+                        add(descriptor.id.value)
+                        addAll(descriptor.legacyIds)
+                        field.description?.resolveText(context)?.takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                    SettingsSearchEntry(
+                        title = title,
+                        sectionPath = listOf(vendorSection, pluginName),
+                        screenTitleResId = R.string.title_asr_settings,
+                        composeRoute = BibiSettingsRoute.Asr,
+                        targetEntryId = "asr_vendor",
+                        keywords = keywords,
+                        forceProviderId = descriptor.id.value
+                    )
+                }
+            }
+    }
+
+    private fun localPluginEntries(context: Context): List<SettingsSearchEntry> {
+        val section = context.getString(R.string.label_asr_vendor)
+        return AsrProviderRegistry.descriptors
+            .filter { descriptor ->
+                descriptor.isLocalSherpaProvider &&
+                    LegacyVendorIdMapper.legacyVendorFor(descriptor.id) == null
+            }
+            .map { descriptor ->
+                SettingsSearchEntry(
+                    title = descriptor.displayName.resolveText(context)
+                        .ifBlank { descriptor.id.value },
+                    sectionPath = listOf(section),
+                    screenTitleResId = R.string.title_asr_settings,
+                    composeRoute = BibiSettingsRoute.Asr,
+                    targetEntryId = "asr_vendor",
+                    keywords = listOf(descriptor.id.value, "local", "offline", "本地", "离线", "plugin"),
+                    forceProviderId = descriptor.id.value
+                )
+            }
+    }
+
+    private fun localPluginConfigEntries(context: Context): List<SettingsSearchEntry> {
+        val vendorSection = context.getString(R.string.label_asr_vendor)
+        return AsrProviderRegistry.descriptors
+            .filter { it.isLocalSherpaProvider }
+            .flatMap { descriptor ->
+                val pluginName = descriptor.displayName.resolveText(context)
+                    .ifBlank { descriptor.id.value }
+                val fields = (descriptor.configUi as? ProviderConfigUi.LocalSherpaSchema)
+                    ?.fields
+                    .orEmpty()
+                fields.mapNotNull { field ->
+                    val title = field.label.resolveText(context)
+                    if (title.isBlank()) return@mapNotNull null
+                    val keywords = buildList {
+                        add(field.key)
+                        add(descriptor.id.value)
+                        add("local")
+                        add("本地")
+                        field.description?.resolveText(context)?.takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                    SettingsSearchEntry(
+                        title = title,
+                        sectionPath = listOf(vendorSection, pluginName),
+                        screenTitleResId = R.string.title_asr_settings,
+                        composeRoute = BibiSettingsRoute.Asr,
+                        targetEntryId = "asr_vendor",
+                        keywords = keywords,
+                        forceProviderId = descriptor.id.value
+                    )
+                }
+            }
     }
 
     private fun llmVendorEntries(context: Context): List<SettingsSearchEntry> {
@@ -605,9 +818,9 @@ object SettingsSearchIndex {
             append('#')
             append(sectionPath.joinToString(">").lowercase(Locale.ROOT))
         }
-        if (!forceAsrVendorId.isNullOrBlank()) {
-            append("#asr=")
-            append(forceAsrVendorId.lowercase(Locale.ROOT))
+        if (!forceProviderId.isNullOrBlank()) {
+            append("#provider=")
+            append(forceProviderId.lowercase(Locale.ROOT))
         }
         if (!forceLlmVendorId.isNullOrBlank()) {
             append("#llm=")

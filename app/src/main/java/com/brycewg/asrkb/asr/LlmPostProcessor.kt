@@ -5,14 +5,17 @@
  */
 package com.brycewg.asrkb.asr
 
+import android.content.Context
 import android.util.Log
 import com.brycewg.asrkb.BuildConfig
 import com.brycewg.asrkb.R
 import com.brycewg.asrkb.store.Prefs
+import com.brycewg.asrkb.store.PromptPreset
 import com.brycewg.asrkb.store.PromptSelectionStatus
 import com.brycewg.asrkb.store.ResolvedLlmModelConfig
 import com.brycewg.asrkb.store.debug.DebugLogManager
 import com.brycewg.asrkb.store.debug.StreamingPreviewDiag
+import com.brycewg.asrkb.ui.AsrAccessibilityService
 import com.brycewg.asrkb.util.TextSanitizer
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -192,6 +195,40 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         val promptSelectionStatus: PromptSelectionStatus? = null
     )
 
+    /** Returns the valid app-specific Prompt mapping for the current foreground app, if any. */
+    internal fun getAppPromptPreset(
+        prefs: Prefs,
+        appIdOverride: String? = null,
+        appNameOverride: String? = null,
+        allowLocalAppLookup: Boolean = true
+    ): PromptPreset? {
+        if (!prefs.appPromptSwitchEnabled) return null
+        val hasOverride = !appIdOverride.isNullOrBlank() || !appNameOverride.isNullOrBlank()
+        val promptId = if (hasOverride) {
+            prefs.getPromptIdForApp(appIdOverride, appNameOverride)
+        } else {
+            if (!allowLocalAppLookup) return null
+            val packageName = try {
+                AsrAccessibilityService.getActiveWindowPackage()
+            } catch (_: Throwable) {
+                null
+            } ?: return null
+            prefs.getPromptIdForPackage(packageName)
+        } ?: return null
+        return prefs.getPromptPresets().firstOrNull { it.id == promptId }
+    }
+
+    /**
+     * 录音开始前捕获的输入框上下文，仅作为后处理参考，不作为待处理正文。
+     */
+    data class InputFieldContext(
+        val beforeCursor: String = "",
+        val afterCursor: String = "",
+        val selectedText: String = ""
+    ) {
+        fun hasText(): Boolean = beforeCursor.isNotBlank() || afterCursor.isNotBlank() || selectedText.isNotBlank()
+    }
+
     /**
      * LLM 请求配置
      */
@@ -217,6 +254,11 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         private const val TAG = "LlmPostProcessor"
 
         private fun elapsedRealtimeMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
+
+        internal fun formatInputContextLog(inputContext: InputFieldContext?): String {
+            val context = inputContext?.takeIf { it.hasText() } ?: return "inputContext=none"
+            return "inputContext(before=${context.beforeCursor.length},after=${context.afterCursor.length},selected=${context.selectedText.length})"
+        }
 
         /** 连接超时（秒） */
         private const val CONNECT_TIMEOUT_SECONDS = 30L
@@ -599,7 +641,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
     private fun buildRequest(
         config: LlmRequestConfig,
         messages: JSONArray,
-        streaming: Boolean = true
+        streaming: Boolean = true,
+        inputContextLog: String? = null
     ): Request {
         val url = resolveUrl(config.endpoint)
 
@@ -619,6 +662,16 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         }.toString()
 
         val body = reqJson.toRequestBody(jsonMedia)
+        val baseRequestStructure = if (supportsTemperature) {
+            "json object keys=model, temperature, messages, stream"
+        } else {
+            "json object keys=model, messages, stream"
+        }
+        val requestStructure = if (inputContextLog != null) {
+            "$baseRequestStructure; $inputContextLog"
+        } else {
+            baseRequestStructure
+        }
         val builder = Request.Builder()
             .url(url)
             .tag(
@@ -627,11 +680,7 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
                     category = "LLM",
                     vendor = logVendorId(config),
                     model = config.model,
-                    requestStructure = if (supportsTemperature) {
-                        "json object keys=model, temperature, messages, stream"
-                    } else {
-                        "json object keys=model, messages, stream"
-                    }
+                    requestStructure = requestStructure
                 )
             )
             .addHeader("Content-Type", "application/json")
@@ -1038,7 +1087,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         requestMode: Prefs.LlmRequestMode,
         onStreamingUpdate: ((String) -> Unit)? = null,
         timeoutBudget: LlmPostprocessTimeouts.Budget? = null,
-        persistRequestMode: Boolean = true
+        persistRequestMode: Boolean = true,
+        inputContextLog: String? = null
     ): RawCallResult {
         val logicalStartedAt = elapsedRealtimeMs()
         if (requestMode == Prefs.LlmRequestMode.NON_STREAMING) {
@@ -1046,7 +1096,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
                 config,
                 messages,
                 streaming = false,
-                timeoutBudget = timeoutBudget
+                timeoutBudget = timeoutBudget,
+                inputContextLog = inputContextLog
             ).copy(totalMs = (elapsedRealtimeMs() - logicalStartedAt).coerceAtLeast(0L))
         }
 
@@ -1055,7 +1106,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
             messages,
             streaming = true,
             onStreamingUpdate = onStreamingUpdate,
-            timeoutBudget = timeoutBudget
+            timeoutBudget = timeoutBudget,
+            inputContextLog = inputContextLog
         )
         if (streamingResult.ok) {
             if (streamingResult.responseMode == LlmResponseMode.NON_SSE) {
@@ -1094,7 +1146,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
             config,
             messages,
             streaming = false,
-            timeoutBudget = timeoutBudget
+            timeoutBudget = timeoutBudget,
+            inputContextLog = inputContextLog
         )
         val logicalTotalMs =
             (elapsedRealtimeMs() - logicalStartedAt).coerceAtLeast(0L)
@@ -1261,13 +1314,19 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         messages: JSONArray,
         streaming: Boolean,
         onStreamingUpdate: ((String) -> Unit)? = null,
-        timeoutBudget: LlmPostprocessTimeouts.Budget? = null
+        timeoutBudget: LlmPostprocessTimeouts.Budget? = null,
+        inputContextLog: String? = null
     ): RawCallResult {
         if (cancelRequested) {
             return RawCallResult(false, error = "Request canceled")
         }
         val req = try {
-            buildRequest(config, messages, streaming = streaming)
+            buildRequest(
+                config,
+                messages,
+                streaming = streaming,
+                inputContextLog = inputContextLog
+            )
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to build request", t)
             return RawCallResult(false, error = "Build request failed: ${t.message}")
@@ -1478,7 +1537,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         maxRetry: Int = 1,
         onStreamingUpdate: ((String) -> Unit)? = null,
         timeoutBudget: LlmPostprocessTimeouts.Budget? = null,
-        persistRequestMode: Boolean = true
+        persistRequestMode: Boolean = true,
+        inputContextLog: String? = null
     ): RawCallResult {
         val probe = ensureRequestMode(prefs, config, timeoutBudget, persistRequestMode)
         if (probe.mode == null) {
@@ -1502,7 +1562,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
                 requestMode = requestMode,
                 onStreamingUpdate = onStreamingUpdate,
                 timeoutBudget = timeoutBudget,
-                persistRequestMode = persistRequestMode
+                persistRequestMode = persistRequestMode,
+                inputContextLog = inputContextLog
             )
             if (last.ok) return last
             if (cancelRequested) return last.copy(error = last.error ?: "Request canceled")
@@ -1576,7 +1637,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         systemPrompt: String,
         userContent: String,
         totalTimeoutMs: Long? = null,
-        persistRequestMode: Boolean = true
+        persistRequestMode: Boolean = true,
+        inputContext: InputFieldContext? = null
     ): LlmProcessResult = withContext(Dispatchers.IO) {
         cancelRequested = false
         val config = toRequestConfig(prefs, resolved, userContent)
@@ -1614,7 +1676,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
             messages,
             onStreamingUpdate = null,
             timeoutBudget = budget,
-            persistRequestMode = persistRequestMode
+            persistRequestMode = persistRequestMode,
+            inputContextLog = formatInputContextLog(inputContext)
         )
         val dt = TimeUnit.NANOSECONDS
             .toMillis((System.nanoTime() - t0).coerceAtLeast(0L))
@@ -1793,6 +1856,12 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         return@withContext LlmModelsResult(true, models = models.distinct())
     }
 
+    private fun buildSystemPromptForPreset(
+        context: Context?,
+        preset: PromptPreset,
+        inputText: String
+    ): String = preset.content
+
     /**
      * 与 process 等价，但返回是否成功及错误信息，便于 UI 反馈。
      *
@@ -1803,7 +1872,13 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         input: String,
         prefs: Prefs,
         promptOverride: String? = null,
-        onStreamingUpdate: ((String) -> Unit)? = null
+        onStreamingUpdate: ((String) -> Unit)? = null,
+        context: Context? = null,
+        inputContext: InputFieldContext? = null,
+        preferAppPrompt: Boolean = false,
+        appIdOverride: String? = null,
+        appNameOverride: String? = null,
+        allowLocalAppLookup: Boolean = true
     ): LlmProcessResult = withContext(Dispatchers.IO) {
         cancelRequested = false
         if (input.isBlank()) {
@@ -1818,9 +1893,74 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
         }
 
         val config = getActiveConfig(prefs, input)
-        val systemPrompt = (promptOverride ?: prefs.activePromptContent)
+        val contextForPrompt = inputContext?.takeIf { it.hasText() }
+        val appSpecificPreset = getAppPromptPreset(
+            prefs,
+            appIdOverride,
+            appNameOverride,
+            allowLocalAppLookup
+        )
+        val baseSystemPrompt = when {
+            preferAppPrompt && appSpecificPreset != null ->
+                buildSystemPromptForPreset(context, appSpecificPreset, input)
+            promptOverride != null -> promptOverride
+            appSpecificPreset != null ->
+                buildSystemPromptForPreset(context, appSpecificPreset, input)
+            else -> {
+                val activePreset = prefs.activePromptPreset
+                if (activePreset != null) {
+                    buildSystemPromptForPreset(context, activePreset, input)
+                } else {
+                    prefs.activePromptContent
+                }
+            }
+        }
+        val systemPrompt = buildString {
+            append(baseSystemPrompt.trimEnd())
+            if (contextForPrompt != null) {
+                append("\n\n")
+                append(prefs.getLocalizedString(R.string.llm_prompt_input_context_system_note))
+            }
+        }
         val userInputPrefix = prefs.getLocalizedString(R.string.llm_prompt_user_input_prefix)
-        val userContent = "$userInputPrefix$input"
+        val userContent = if (contextForPrompt != null) {
+            val contextBlock = buildString {
+                append(prefs.getLocalizedString(R.string.llm_prompt_input_context_header))
+                var hasContextSection = false
+                if (contextForPrompt.beforeCursor.isNotBlank()) {
+                    append("\n")
+                    append(
+                        prefs.getLocalizedString(
+                            R.string.llm_prompt_input_context_before,
+                            contextForPrompt.beforeCursor
+                        )
+                    )
+                    hasContextSection = true
+                }
+                if (contextForPrompt.afterCursor.isNotBlank()) {
+                    append(if (hasContextSection) "\n\n" else "\n")
+                    append(
+                        prefs.getLocalizedString(
+                            R.string.llm_prompt_input_context_after,
+                            contextForPrompt.afterCursor
+                        )
+                    )
+                    hasContextSection = true
+                }
+                if (contextForPrompt.selectedText.isNotBlank()) {
+                    append(if (hasContextSection) "\n\n" else "\n")
+                    append(
+                        prefs.getLocalizedString(
+                            R.string.llm_prompt_input_context_selected,
+                            contextForPrompt.selectedText
+                        )
+                    )
+                }
+            }
+            "$contextBlock\n\n$userInputPrefix$input"
+        } else {
+            "$userInputPrefix$input"
+        }
 
         val messages = JSONArray().apply {
             put(
@@ -1847,7 +1987,8 @@ class LlmPostProcessor(private val client: OkHttpClient? = null) {
             config,
             messages,
             onStreamingUpdate = onStreamingUpdate,
-            timeoutBudget = timeoutBudget
+            timeoutBudget = timeoutBudget,
+            inputContextLog = formatInputContextLog(contextForPrompt)
         )
         val dt = TimeUnit.NANOSECONDS
             .toMillis((System.nanoTime() - t0).coerceAtLeast(0L))

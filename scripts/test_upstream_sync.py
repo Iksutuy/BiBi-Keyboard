@@ -980,8 +980,18 @@ class WorkflowContractTests(unittest.TestCase):
             self.ROOT / ".github/workflows/release-on-version-bump.yml"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            "pattern = rf'(## v?{re.escape(version)}[^\\n]*\\n)(.*?)(?=\\n---|\\n## v|\\Z)'",
+            "pattern = rf'(## v?{re.escape(version)}(?=\\s|$)[^\\n]*\\n)(.*?)(?=\\n---|\\n## |\\Z)'",
             release,
+        )
+        # release workflow must keep fork repo-aware version.json download URLs.
+        self.assertEqual(
+            2,
+            release.count(
+                "repo = os.environ.get('GITHUB_REPOSITORY', 'Iksutuy/BiBi-Keyboard')"
+            ),
+        )
+        self.assertNotIn(
+            "https://github.com/BryceWG/BiBi-Keyboard/releases/tag/{tag}", release
         )
 
 if __name__ == "__main__":

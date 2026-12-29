@@ -1,11 +1,28 @@
 # 上游同步审计与操作手册（UPSTREAM_SYNC）
 
 > 对象：fork `Iksutuy/BiBi-Keyboard`（origin）同步上游 `BryceWG/BiBi-Keyboard`（`upstream`）。
-> 审计基准：2026-12-24（v4.7.2 同步后）；当前同步分支：`chore/sync-upstream-4.7.2`。
+> 审计基准：2026-12-29（v5.0.0-beta.1 手动同步后）；当前同步分支：`chore/sync-upstream-5.0.0-beta.1`。
 > 本文只描述审计结论与操作流程，不改代码；同步 PR 不要顺手混入工具链迁移。
 > 2026-12-29 新增自动同步 workflow（`.github/workflows/upstream-sync.yml`），见第 3.1 节。
 
-## 1. 当前审计（2026-12-24，v4.7.2 同步后）
+## 1. 当前审计（2026-12-29，v5.0.0-beta.1 手动同步后）
+
+**结论：上游 `v5.0.0-beta.1`（`e134fde5`）已通过 merge commit `21b86d51` 合入 fork；`upstream/main` 在 tag 之后还有 3 个未发布提交，本次未合入。fork 的 SUI/保活、后台麦克风前台、fork 发布流程与文档全部保留；DashScope 百炼默认端点与 Workspace ID 能力迁移到 v5 内置插件。版本推进到 `5.0.0-beta.1-sui.1` / `versionCode 186`，合并 main 后由 release workflow 构建（v5 release workflow 会按 `beta` 自动标记 Pre-release，并跳过 `version.json` 更新）。**
+
+| 项目 | 审计值 |
+|---|---|
+| fork 同步前 `origin/main` | `55699908`（Merge PR #14，自动同步 workflow 文档） |
+| 同步分支 / merge commit | `chore/sync-upstream-5.0.0-beta.1`；merge `21b86d51`（双亲 `55699908` + `e134fde5`） |
+| 上游 tag | `v5.0.0-beta.1` = `e134fde521c244049ced2cb3f03c8cb02ae7114e` |
+| 上游 `upstream/main` | `8f2c651f`（比 tag 多 3 个提交：`fa976c20` 移除 hiddenapibypass/预测返回开关、`9c9f420e` 清理 Kotlin 警告、`8f2c651f` 隔离翻译下载入口 R8 lambda；本次未合入） |
+| 冲突文件 | 21 个：`Prefs.kt`、`PrefsKeys.kt`、`DashScopePrefsCompat.kt`、旧 DashScope 引擎/UI（5 个 `UD`）、`AsrSettingsRouteContent/Contract.kt`、5 个 `strings_dashscope.xml`、`DashScopePrefsCompatTest.kt`、`app/build.gradle.kts`、`app/proguard-rules.pro`、`.github/workflows/release-on-version-bump.yml`、`CHANGELOG*.md` |
+| 冲突解决 | DashScope 采用上游 v5 插件架构：删除旧引擎/设置页/路由与旧测试；`Prefs.kt`/`PrefsKeys.kt`/`strings_*` 取上游；`build.gradle.kts` 仅保留 fork 版本字段并推进；`proguard-rules.pro` 合并 SUI 与上游插件保留规则；release workflow 取上游 v5、恢复 fork 的 `GITHUB_REPOSITORY` download_url 适配并更新 helper 合同测试；CHANGELOG 由 helper 生成并保留全部历史 |
+| DashScope 迁移 | 内置 `dashscope.bibi-asr.js` 恢复 `cn`/`intl` 为阿里云百炼（`dashscope.aliyuncs.com` / `dashscope-intl.aliyuncs.com`），保留 `qianwen_cn`/`qianwen_intl` 为千问 MaaS；发送 `X-DashScope-WorkSpace`（仅百炼/自定义端点）；`manifest-lock.json` 增加 `workspaceId` 配置字段、区域选项、百炼域名白名单并更新 sha256/版本 `1.3.1`；`LegacyPrefsKeys.kt` + `LegacyProviderConfigFields.kt` 迁移旧 `dash_workspace_id`；`DashScopePrefsCompat.normalizeDashRegion` 保留 qianwen 区域 |
+| 本次验证 | `:app:compileDebugKotlin` 通过；`:app:ktlintMainSourceSetCheck` 通过；聚焦 `DashScopePrefsCompatTest` 6/6 通过；`scripts/test_upstream_sync.py` 36/36 通过；`scripts/test_dashscope_plugin_contract.py` 4/4 通过；`node --check` 通过。完整 `:app:compileDebugUnitTestKotlin` 仍被 3 个既有无关测试源编译错误阻塞（`VadDetectorTuningTest`、`InputConnectionHelperStreamingPreviewTest`、`KeyboardLayoutBundleTest`）；`OpenSourceVadEndToEndVerificationTest` 因上游 v5 删除多个旧引擎文件而基线失败，未修改该测试 |
+| 保留特性 | SUI 直连/增强保活、普通保活自愈、后台麦克风前台、DashScope 百炼端点/Workspace（插件实现）、fork 发布流程/文档 |
+| 本次决策 | 只同步上游 release tag（与自动 workflow 一致），不合入 tag 后 3 个未发布提交；合并后关闭 issue #13 |
+
+## 1.1 历史审计（2026-12-24，v4.7.2 同步后）
 
 **结论：上游 `upstream/main` `03628dc7`（v4.7.2，15 个提交）已合入 fork 同步分支，合并后 `upstream/main` 是 HEAD 祖先，upstream-only = 0。fork 的 SUI/保活、后台麦克风前台、百炼端点/Workspace、fork 版本/文档等本地特性全部保留。本次同步并推进版本到 `4.7.2-sui.1` / `versionCode 185`；合并 main 后由 release workflow 构建发布。**
 
@@ -56,6 +73,13 @@
 | 中 | `.gitignore`(34) | 增加 `.kotlin` | 保留 `.kotlin` 与上游条目；`.superpowers/`、`dist/`、`app/build`、`release-artifacts` 不提交 |
 | 低 | fork 新增：`SuiPrivilegedBackend.kt`、`SuiInitState.kt`、`RecognitionMicForeground.kt`、3 个测试（`RecoveryLaunchGateTest`、`StableForegroundTimerPolicyTest`、`SuiInitStateTest`）、`docs/superpowers/` 2 个文档、`UPSTREAM_SYNC.md` | 上游均 0 触达（`git rev-list --count upstream/main -- <path>` = 0） | 保留，不要被同步删除；若上游新增同名路径再人工合并 |
 | 低 | 共享上游基础设施（**不是 fork-only**）：`scripts/generate_app_icons.py`(1)、`scripts/prune_silero_vad.py`(1)、`app/libs/foxlet/rebuild.py`(1)、`.github/workflows/release-on-version-bump.yml`(24)、`version.json`(164) | 共享基础设施，但 fork 已对 release workflow 做版本后缀/仓库分支适配，`version.json` 也保持 fork 当前发布内容（发布后由 workflow 更新），**非逐字节一致**；上游近期有改动：`d149cb57`（图标）、`112b7b8e`（VAD）、`6dd7a33f`（`app/libs/foxlet/rebuild.py`）、`b5ffbc4b` 等（workflow） | 上游改动直接合入；`:scripts` 迁移待批准，替换/删除 Python 前先对齐上游版本，否则制造新的 fork 分歧；`version.json` 由发布自动更新；本次发布前保留 fork 当前内容（4.7.1-sui.4/184），合并发布后更新为 4.7.2-sui.1 |
+
+### 2.0 v5 插件架构补充（2026-12-29）
+
+- `dashscope.bibi-asr.js`、`manifest-lock.json`、`LegacyPrefsKeys.kt`、`LegacyProviderConfigFields.kt` 属于 fork 已定制文件：上游后续改动内置插件/迁移字段时会与 fork 冲突（自动同步会按阻塞 issue 处理）。重新同步时按本文件第 1 节 DashScope 迁移说明重放改动，并同步更新脚本内嵌 `manifest` 与 `manifest-lock.json` 的 `sha256`、区域选项/workspace 字段与域名白名单。
+- `scripts/test_dashscope_plugin_contract.py` 是 fork 插件补丁的静态合同测试；运行 `python3 -m unittest scripts/test_upstream_sync.py scripts/test_dashscope_plugin_contract.py`。
+- release workflow 必须保留 fork 的 `GITHUB_REPOSITORY` 版本更新 URL（两处 `version.json` 写入步骤），`test_upstream_sync.py` 已有断言防回归。
+- 上游 v5 release workflow 会自动识别 `versionName` 预发布后缀（如 `-beta`）并跳过 `version.json` 更新；fork 当前 `5.0.0-beta.1-sui.1` 会发布为 Pre-release。
 
 ### 2.1 高优先级不变量（逐项核对）
 

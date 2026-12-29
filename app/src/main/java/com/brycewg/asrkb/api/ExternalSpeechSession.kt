@@ -11,6 +11,20 @@ import android.util.Log
 import com.brycewg.asrkb.R
 import com.brycewg.asrkb.analytics.AnalyticsManager
 import com.brycewg.asrkb.asr.*
+import com.brycewg.asrkb.asr.provider.AsrEntryRoute
+import com.brycewg.asrkb.asr.provider.ProviderId
+import com.brycewg.asrkb.asr.provider.ProviderRequestSource
+import com.brycewg.asrkb.asr.provider.buildProviderEngineRequest
+import com.brycewg.asrkb.asr.provider.isAsrEntryRouteConfigured
+import com.brycewg.asrkb.asr.provider.legacyVendorOrNull
+import com.brycewg.asrkb.asr.provider.localProviderIdOrNull
+import com.brycewg.asrkb.asr.provider.parseProviderIdOrNull
+import com.brycewg.asrkb.asr.provider.providerIdOrNull
+import com.brycewg.asrkb.asr.provider.recordVendorId
+import com.brycewg.asrkb.asr.provider.resolveBackupAsrEntryRoute
+import com.brycewg.asrkb.asr.provider.resolvePrimaryAsrEntryRoute
+import com.brycewg.asrkb.asr.provider.resolvedFinalRequestDurationMsOr
+import com.brycewg.asrkb.asr.provider.unavailableReasonOrNull
 import com.brycewg.asrkb.store.AsrHistoryAudioCapture
 import com.brycewg.asrkb.store.AsrHistoryAudioStore
 import com.brycewg.asrkb.store.AsrHistoryFailureRecorder
@@ -34,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -46,6 +61,16 @@ internal interface ExternalSpeechCallbacks {
     fun onError(sessionId: Int, code: Int, message: String)
     fun onAmplitude(sessionId: Int, amplitude: Float)
     fun onSessionDone(sessionId: Int)
+
+    fun onPartialWithStage(sessionId: Int, text: String, stage: String) = onPartial(sessionId, text)
+
+    fun onFinalWithMetadata(
+        sessionId: Int,
+        text: String,
+        rawText: String,
+        polished: Boolean,
+        durationMs: Long
+    ) = onFinal(sessionId, text)
 }
 
 internal object ExternalSpeechSessionState {
@@ -76,7 +101,9 @@ internal class ExternalSpeechSession(
     private val context: Context,
     private val prefs: Prefs,
     private val callbacks: ExternalSpeechCallbacks,
-    private val callerControlsStop: Boolean = true
+    private val callerControlsStop: Boolean = true,
+    private val sourceTag: String = "external",
+    private val skipAiPostProcess: Boolean = false
 ) : StreamingAsrEngine.Listener,
     BackupAsrStatusListener {
     var engine: StreamingAsrEngine? = null
@@ -90,6 +117,8 @@ internal class ExternalSpeechSession(
     private var lastPostprocPreview: String? = null
     private var lastAsrPartial: String? = null
     private var vendor: AsrVendor? = null
+    private var activeRoute: AsrEntryRoute? = null
+    private var activeBackupRoute: AsrEntryRoute? = null
     private var processingStartUptimeMs: Long = 0L
     private var processingEndUptimeMs: Long = 0L
     private var localModelWaitStartUptimeMs: Long = 0L
@@ -114,6 +143,15 @@ internal class ExternalSpeechSession(
     @Volatile private var processingTimeoutJob: Job? = null
 
     private val terminalGate = ExternalSpeechSessionTerminalGate()
+
+    @Volatile private var postprocessInputContext: LlmPostProcessor.InputFieldContext? = null
+
+    @Volatile private var remoteAppId: String? = null
+
+    @Volatile private var remoteAppName: String? = null
+
+    private val allowLocalAppLookup: Boolean
+        get() = sourceTag != "remote"
 
     @Volatile private var canceled: Boolean = false
 
@@ -161,8 +199,7 @@ internal class ExternalSpeechSession(
     }
 
     private fun markLocalModelProcessingStartIfNeeded() {
-        val vendorSnapshot = vendor ?: return
-        if (!isLocalAsrVendor(vendorSnapshot)) return
+        val providerId = activeRoute?.localProviderIdOrNull() ?: return
         if (localModelWaitStartUptimeMs != 0L) return
 
         val startMs = if (processingStartUptimeMs >
@@ -176,7 +213,7 @@ internal class ExternalSpeechSession(
         localModelReadyWaitMs.set(0L)
 
         // 已就绪：无需等待
-        if (isLocalAsrReady(prefs)) return
+        if (isLocalAsrReady(prefs, providerId)) return
 
         cancelLocalModelReadyWait()
         localModelReadyWaitJob = sessionScope.launch {
@@ -184,7 +221,8 @@ internal class ExternalSpeechSession(
                 awaitLocalAsrReady(
                     prefs,
                     pollIntervalMs = 10L,
-                    maxWaitMs = LOCAL_MODEL_READY_WAIT_MAX_MS
+                    maxWaitMs = LOCAL_MODEL_READY_WAIT_MAX_MS,
+                    providerId = providerId
                 )
             if (!ok) return@launch
             if (canceled) return@launch
@@ -233,45 +271,71 @@ internal class ExternalSpeechSession(
         return elapsed
     }
 
-    private fun resolveFinalVendorForRecord(): AsrVendor {
+    private fun resolveFinalVendorIdForRecord(): String {
         val e = engine
-        return when (e) {
-            is BackupAwareAsrEngine -> if (e.wasLastResultFromBackup()) e.backupVendor else e.primaryVendor
-            else -> vendor ?: try {
-                prefs.asrVendor
-            } catch (_: Throwable) {
-                AsrVendor.Volc
-            }
+        if (e is BackupAwareAsrEngine) {
+            val providerId = e.lastResultProviderId()
+            if (providerId.isNotBlank()) return providerId
         }
+        val routeForRecord = activeRoute
+        if (routeForRecord != null) return routeForRecord.recordVendorId()
+        return vendor?.id.orEmpty()
     }
 
     private fun scheduleProcessingTimeoutIfNeeded() {
         val audioMs = lastAudioMsForStats
         val backupEngine = engine as? BackupAwareAsrEngine
-        val primaryVendor = backupEngine?.primaryVendor ?: vendor
-        val backupVendor = backupEngine?.backupVendor
+        val primaryVendor = backupEngine?.primaryVendor ?: vendor ?: activeRoute?.legacyVendorOrNull()
+        val backupVendor = backupEngine?.backupVendor ?: activeBackupRoute?.legacyVendorOrNull()
+        val primaryVendorId = backupEngine?.primaryProviderId?.takeIf { it.isNotBlank() }
+            ?: activeRoute?.recordVendorId()?.takeIf { it.isNotBlank() }
+            ?: primaryVendor?.id
+        val backupVendorId = backupEngine?.backupProviderId?.takeIf { it.isNotBlank() }
+            ?: activeBackupRoute?.recordVendorId()?.takeIf { it.isNotBlank() }
+            ?: backupVendor?.id
+        val primaryStatsSnapshot = primaryVendorId
+            ?.takeIf { it.isNotBlank() }
+            ?.let { prefs.getAsrRuntimeStatsSnapshotOrNull(it, audioMs) }
+        val backupStatsSnapshot = backupVendorId
+            ?.takeIf { it.isNotBlank() }
+            ?.let { prefs.getAsrRuntimeStatsSnapshotOrNull(it, audioMs) }
+        val primaryProviderId = backupEngine?.primaryProviderId
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::parseProviderIdOrNull)
+            ?: activeRoute?.providerIdOrNull()
+        val backupProviderId = backupEngine?.backupProviderId
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::parseProviderIdOrNull)
+            ?: activeBackupRoute?.providerIdOrNull()
         val timeoutMs = AsrTimeoutCalculator.calculateBackupAwareProcessingTimeoutMs(
             audioMs = audioMs,
             primaryVendor = primaryVendor,
-            primaryStatsSnapshot = prefs.getAsrRuntimeStatsSnapshotOrNull(primaryVendor, audioMs),
+            primaryStatsSnapshot = primaryStatsSnapshot,
             backupStrategy = backupEngine?.backupStrategy,
             backupVendor = backupVendor,
-            backupStatsSnapshot = prefs.getAsrRuntimeStatsSnapshotOrNull(backupVendor, audioMs),
+            backupStatsSnapshot = backupStatsSnapshot,
             sensitivityTier = safeBackupSensitivityTier(),
             primaryStreaming = backupEngine?.primaryStreamingForSwitchPlan ?: true,
             pendingRetryCount = (engine as? ProgressiveRetryStatusOwner)
                 ?.peekPendingRetryCount() ?: 0,
-            extraAiBudgetMs = promptSelectionSessionSlackMs(prefs)
+            extraAiBudgetMs = promptSelectionSessionSlackMs(prefs),
+            primaryProviderId = primaryProviderId,
+            backupProviderId = backupProviderId
         )
+        val localProviderId = activeRoute?.localProviderIdOrNull()
+            ?: primaryProviderId?.takeIf { isLocalAsrProvider(it) }
         synchronized(processingTimeoutLock) {
             if (processingTimeoutJob != null) return
             processingTimeoutJob = sessionScope.launch {
-                val shouldDeferForLocalModel =
-                    backupEngine == null && (vendor?.let { isLocalAsrVendor(it) } ?: false)
+                val shouldDeferForLocalModel = backupEngine == null && localProviderId != null
                 if (shouldDeferForLocalModel) {
                     // 本地模型：将超时计时起点推移到“模型加载完成”之后，避免首次加载期间误触发超时
                     val ok =
-                        awaitLocalAsrReady(prefs, maxWaitMs = LOCAL_MODEL_READY_WAIT_MAX_MS)
+                        awaitLocalAsrReady(
+                            prefs,
+                            maxWaitMs = LOCAL_MODEL_READY_WAIT_MAX_MS,
+                            providerId = localProviderId
+                        )
                     if (!ok) {
                         Log.w(
                             TAG,
@@ -290,6 +354,7 @@ internal class ExternalSpeechSession(
                     "timeout"
                 }
                 Log.w(TAG, "Processing timeout fired (audioMs=$audioMs, timeoutMs=$timeoutMs)")
+                resetPostprocessContext()
                 archiveHistoryFailure(
                     status = AsrHistoryStore.AsrHistoryStatus.FAILED,
                     failStage = AsrHistoryStore.AsrHistoryFailStage.RECOGNITION,
@@ -298,7 +363,13 @@ internal class ExternalSpeechSession(
                 historyAudioCapture = null
                 (engine as? AudioFrameSinkOwner)?.audioFrameSink = null
                 try {
-                    engine?.stop()
+                    if (activeRoute is AsrEntryRoute.JsProvider ||
+                        activeBackupRoute is AsrEntryRoute.JsProvider
+                    ) {
+                        engine?.cancelSession()
+                    } else {
+                        engine?.stop()
+                    }
                 } catch (t: Throwable) {
                     Log.w(TAG, "Engine stop failed on processing timeout", t)
                 }
@@ -322,61 +393,195 @@ internal class ExternalSpeechSession(
     }
 
     fun prepare(): Boolean {
+        resetPostprocessContext()
         pushPcmInput = false
-        // 完全跟随应用内当前设置：供应商与是否流式均以 Prefs 为准
-        val primaryVendor = prefs.asrVendor
-        val backupVendor = prefs.backupAsrVendor
-        this.vendor = primaryVendor
-        engine = parallelEngineFactory.createOrNull(
-            context = context,
-            scope = CoroutineScope(sessionJob + Dispatchers.Main),
-            prefs = prefs,
-            listener = this,
-            primaryVendor = primaryVendor,
-            backupVendor = backupVendor,
-            externalPcmInput = false,
-            onPrimaryRequestDuration = ::onRequestDuration,
-            onBackupRequestDuration = ::onRequestDuration
-        ) ?: directMicrophoneEngineFactory.createOrNull(
-            context = context,
-            scope = CoroutineScope(Dispatchers.Main),
-            prefs = prefs,
-            listener = this,
-            vendor = primaryVendor,
-            preferences = prefs.asrEngineModePreferencesSnapshot(),
-            source = AsrEngineConstructionSource.ExternalIntegration,
-            onRequestDuration = ::onRequestDuration
-        )
+        activeRoute = null
+        activeBackupRoute = null
+        engine = null
+        vendor = null
+        // 完全跟随应用内当前设置：主/备供应商由明确 ProviderId 决定
+        val route = resolvePrimaryAsrEntryRoute(prefs)
+        val backupRoute = resolveBackupAsrEntryRoute(prefs)
+        activeRoute = route
+        activeBackupRoute = backupRoute
+        when (route) {
+            is AsrEntryRoute.Legacy -> {
+                val primaryVendor = route.vendor
+                this.vendor = primaryVendor
+                val providerSessionId = UUID.randomUUID().toString()
+                engine = parallelEngineFactory.createOrNull(
+                    context = context,
+                    scope = CoroutineScope(sessionJob + Dispatchers.Main),
+                    prefs = prefs,
+                    listener = this,
+                    primaryRoute = route,
+                    backupRoute = backupRoute,
+                    externalPcmInput = false,
+                    onPrimaryRequestDuration = ::onRequestDuration,
+                    onBackupRequestDuration = ::onRequestDuration,
+                    providerRequestSource = ProviderRequestSource.EXTERNAL_INTEGRATION,
+                    providerSessionId = providerSessionId
+                ) ?: directMicrophoneEngineFactory.createOrNull(
+                    context = context,
+                    scope = CoroutineScope(Dispatchers.Main),
+                    prefs = prefs,
+                    listener = this,
+                    vendor = primaryVendor,
+                    preferences = prefs.asrEngineModePreferencesSnapshot(),
+                    source = AsrEngineConstructionSource.ExternalIntegration,
+                    onRequestDuration = ::onRequestDuration,
+                    siliconFlowServiceModeOverride = route.siliconFlowServiceMode
+                )
+            }
+
+            is AsrEntryRoute.JsProvider -> {
+                val provider = route.provider
+                if (provider == null || !isAsrEntryRouteConfigured(context, prefs, route)) {
+                    engine = null
+                } else {
+                    val providerSessionId = UUID.randomUUID().toString()
+                    engine = parallelEngineFactory.createOrNull(
+                        context = context,
+                        scope = CoroutineScope(sessionJob + Dispatchers.Main),
+                        prefs = prefs,
+                        listener = this,
+                        primaryRoute = route,
+                        backupRoute = backupRoute,
+                        externalPcmInput = false,
+                        onPrimaryRequestDuration = ::onRequestDuration,
+                        onBackupRequestDuration = ::onRequestDuration,
+                        providerRequestSource = ProviderRequestSource.EXTERNAL_INTEGRATION,
+                        providerSessionId = providerSessionId
+                    ) ?: directMicrophoneEngineFactory.createOrNull(
+                        buildProviderEngineRequest(
+                            providerId = route.providerId,
+                            context = context,
+                            scope = CoroutineScope(sessionJob + Dispatchers.Main),
+                            listener = this,
+                            source = ProviderRequestSource.EXTERNAL_INTEGRATION,
+                            sessionId = providerSessionId,
+                            onRequestDuration = ::onRequestDuration
+                        ),
+                        provider
+                    )
+                }
+            }
+
+            is AsrEntryRoute.Unavailable -> Unit
+        }
+        if (engine == null) {
+            logEngineUnavailable(
+                route.providerId,
+                mode = "direct",
+                reason = route.unavailableReasonOrNull()?.name?.lowercase() ?: "unavailable"
+            )
+        }
         return engine != null
     }
 
     fun preparePushPcm(): Boolean {
+        resetPostprocessContext()
         pushPcmInput = true
-        val primaryVendor = prefs.asrVendor
-        val backupVendor = prefs.backupAsrVendor
-        this.vendor = primaryVendor
-        engine = parallelEngineFactory.createOrNull(
-            context = context,
-            scope = CoroutineScope(sessionJob + Dispatchers.Main),
-            prefs = prefs,
-            listener = this,
-            primaryVendor = primaryVendor,
-            backupVendor = backupVendor,
-            externalPcmInput = true,
-            onPrimaryRequestDuration = ::onRequestDuration,
-            onBackupRequestDuration = ::onRequestDuration
-        ) ?: pushPcmEngineFactory.createOrNull(
-            context = context,
-            scope = CoroutineScope(Dispatchers.Main),
-            prefs = prefs,
-            listener = this,
-            vendor = primaryVendor,
-            invocationMode = AsrEngineInvocationMode.PushPcm,
-            preferences = prefs.asrEngineModePreferencesSnapshot(),
-            source = AsrEngineConstructionSource.ExternalIntegration,
-            onRequestDuration = ::onRequestDuration
-        )
+        activeRoute = null
+        activeBackupRoute = null
+        engine = null
+        vendor = null
+        val route = resolvePrimaryAsrEntryRoute(prefs)
+        val backupRoute = resolveBackupAsrEntryRoute(prefs)
+        activeRoute = route
+        activeBackupRoute = backupRoute
+        when (route) {
+            is AsrEntryRoute.Legacy -> {
+                val primaryVendor = route.vendor
+                this.vendor = primaryVendor
+                val providerSessionId = UUID.randomUUID().toString()
+                engine = parallelEngineFactory.createOrNull(
+                    context = context,
+                    scope = CoroutineScope(sessionJob + Dispatchers.Main),
+                    prefs = prefs,
+                    listener = this,
+                    primaryRoute = route,
+                    backupRoute = backupRoute,
+                    externalPcmInput = true,
+                    onPrimaryRequestDuration = ::onRequestDuration,
+                    onBackupRequestDuration = ::onRequestDuration,
+                    providerRequestSource = ProviderRequestSource.EXTERNAL_INTEGRATION,
+                    providerSessionId = providerSessionId
+                ) ?: pushPcmEngineFactory.createOrNull(
+                    context = context,
+                    scope = CoroutineScope(Dispatchers.Main),
+                    prefs = prefs,
+                    listener = this,
+                    vendor = primaryVendor,
+                    invocationMode = AsrEngineInvocationMode.PushPcm,
+                    preferences = prefs.asrEngineModePreferencesSnapshot(),
+                    source = AsrEngineConstructionSource.ExternalIntegration,
+                    onRequestDuration = ::onRequestDuration,
+                    siliconFlowServiceModeOverride = route.siliconFlowServiceMode
+                )
+            }
+
+            is AsrEntryRoute.JsProvider -> {
+                val provider = route.provider
+                if (provider == null || !isAsrEntryRouteConfigured(context, prefs, route)) {
+                    engine = null
+                } else {
+                    val providerSessionId = UUID.randomUUID().toString()
+                    engine = parallelEngineFactory.createOrNull(
+                        context = context,
+                        scope = CoroutineScope(sessionJob + Dispatchers.Main),
+                        prefs = prefs,
+                        listener = this,
+                        primaryRoute = route,
+                        backupRoute = backupRoute,
+                        externalPcmInput = true,
+                        onPrimaryRequestDuration = ::onRequestDuration,
+                        onBackupRequestDuration = ::onRequestDuration,
+                        providerRequestSource = ProviderRequestSource.EXTERNAL_INTEGRATION,
+                        providerSessionId = providerSessionId
+                    ) ?: pushPcmEngineFactory.createOrNull(
+                        buildProviderEngineRequest(
+                            providerId = route.providerId,
+                            context = context,
+                            scope = CoroutineScope(sessionJob + Dispatchers.Main),
+                            listener = this,
+                            source = ProviderRequestSource.EXTERNAL_INTEGRATION,
+                            sessionId = providerSessionId,
+                            onRequestDuration = ::onRequestDuration,
+                            externalPcm = true
+                        ),
+                        provider
+                    )
+                }
+            }
+
+            is AsrEntryRoute.Unavailable -> Unit
+        }
+        if (engine == null) {
+            logEngineUnavailable(
+                route.providerId,
+                mode = "push_pcm",
+                reason = route.unavailableReasonOrNull()?.name?.lowercase() ?: "unavailable"
+            )
+        }
         return engine != null
+    }
+
+    private fun logEngineUnavailable(providerId: ProviderId, mode: String, reason: String? = null) {
+        try {
+            DebugLogManager.logBase(
+                context = context,
+                category = "asr",
+                event = "external_engine_unavailable",
+                data = buildMap {
+                    put("providerId", providerId.value)
+                    put("mode", mode)
+                    reason?.let { put("reason", it) }
+                }
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to log unavailable external engine", t)
+        }
     }
 
     fun start() {
@@ -399,6 +604,7 @@ internal class ExternalSpeechSession(
             hasAsrPartial = false
             lastPartialText = null
             terminalGate.reset()
+            resetPostprocessContext()
             cancelProcessingTimeout()
             archiveHistoryFailure(
                 status = AsrHistoryStore.AsrHistoryStatus.CANCELLED,
@@ -415,14 +621,20 @@ internal class ExternalSpeechSession(
             Log.w(TAG, "Failed to mark session start", t)
         }
         if (callerControlsStop) ensureAutoStopSuppressed()
+        val isJsProviderRoute = activeRoute is AsrEntryRoute.JsProvider
+        val localProviderId = activeRoute?.localProviderIdOrNull()
         engine?.let { startedEngine ->
             historyAudioCapture?.bind(startedEngine as? SessionAudioSourceOwner)
             (startedEngine as? AudioFrameSinkOwner)?.audioFrameSink =
                 historyAudioCapture.takeUnless { pushPcmInput }
-            AsrConnectionWarmer.warmForImmediateUse(context, prefs)
+            if (!isJsProviderRoute) {
+                AsrConnectionWarmer.warmForImmediateUse(context, prefs)
+            }
             LlmConnectionWarmer.warmForImmediateUse(prefs)
             com.brycewg.asrkb.translation.TranslationPreload.onRecordingStarted(context, prefs)
-            preloadLocalAsrForImmediateUse(context, prefs)
+            if (localProviderId != null) {
+                preloadLocalAsrForImmediateUse(context, prefs, providerId = localProviderId)
+            }
             startedEngine.start()
             if (pushPcmInput && prefs.audioQualityMode == AudioQualityMode.SpeakerExtraction) {
                 startVoxLockInput(startedEngine as ExternalPcmConsumer)
@@ -500,6 +712,7 @@ internal class ExternalSpeechSession(
         canceled = true
         voxLockJob?.cancel()
         terminalGate.markFinished()
+        resetPostprocessContext()
         releaseAutoStopSuppression()
         cancelLocalModelReadyWait()
         cancelProcessingTimeout()
@@ -523,10 +736,39 @@ internal class ExternalSpeechSession(
         }
     }
 
-    fun onPcmFrame(pcm: ByteArray, sampleRate: Int, channels: Int) {
-        val e = engine
-        if (e !is com.brycewg.asrkb.asr.ExternalPcmConsumer) return
+    suspend fun awaitReady(timeoutMs: Long = LOCAL_MODEL_READY_WAIT_MAX_MS): Boolean {
+        if (canceled || terminalGate.isFinished) return false
+        return (engine as? ExternalPcmConsumer)?.awaitReady(timeoutMs) ?: true
+    }
 
+    fun setPostprocessInputContext(inputContext: LlmPostProcessor.InputFieldContext?) {
+        if (canceled || terminalGate.isFinished) return
+        postprocessInputContext = inputContext
+    }
+
+    fun setRemoteAppContext(appId: String?, appName: String?) {
+        if (canceled || terminalGate.isFinished) return
+        remoteAppId = appId?.trim()?.takeIf { it.isNotEmpty() }
+        remoteAppName = appName?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun resetPostprocessContext() {
+        postprocessInputContext = null
+        remoteAppId = null
+        remoteAppName = null
+    }
+
+    private fun currentPostprocessInputContext(): LlmPostProcessor.InputFieldContext? {
+        val enabled = try {
+            prefs.postprocInputContextEnabled && prefs.postProcessEnabled && prefs.hasLlmKeys()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to read postprocess input-context settings", t)
+            false
+        }
+        return postprocessInputContext.takeIf { enabled }
+    }
+
+    private fun recordPcmFrameStats(pcm: ByteArray, sampleRate: Int, channels: Int) {
         if (sampleRate > 0 && channels > 0 && pcm.isNotEmpty()) {
             historyAudioCapture?.onAudioFrame(pcm, sampleRate, channels)
             pcmBytesForStats += pcm.size.toLong()
@@ -535,6 +777,13 @@ internal class ExternalSpeechSession(
                 lastAudioMsForStats = (pcmBytesForStats * 1000L / denom).coerceAtLeast(0L)
             }
         }
+    }
+
+    fun onPcmFrame(pcm: ByteArray, sampleRate: Int, channels: Int) {
+        val e = engine
+        if (e !is ExternalPcmConsumer) return
+
+        recordPcmFrameStats(pcm, sampleRate, channels)
         val input = voxLockInput
         if (input != null) {
             if (sampleRate > 0 && channels == 1 && pcm.isNotEmpty()) {
@@ -542,6 +791,29 @@ internal class ExternalSpeechSession(
                 if (sent.isFailure && !sent.isClosed) {
                     voxLockJob?.cancel()
                     reportVoxLockInputError(context.getString(R.string.voxlock_input_overload))
+                }
+            }
+            return
+        }
+        try {
+            e.appendPcm(pcm, sampleRate, channels)
+        } catch (t: Throwable) {
+            Log.w(TAG, "appendPcm failed for sid=$id", t)
+        }
+    }
+
+    suspend fun sendPcmFrame(pcm: ByteArray, sampleRate: Int, channels: Int) {
+        val e = engine
+        if (e !is ExternalPcmConsumer) return
+
+        recordPcmFrameStats(pcm, sampleRate, channels)
+        val input = voxLockInput
+        if (input != null) {
+            if (sampleRate > 0 && channels == 1 && pcm.isNotEmpty()) {
+                try {
+                    input.send(PcmFrame(pcm, sampleRate))
+                } catch (_: ClosedSendChannelException) {
+                    return
                 }
             }
             return
@@ -576,23 +848,31 @@ internal class ExternalSpeechSession(
                 Log.w(TAG, "Failed to compute audio duration on final", t)
             }
         }
+        lastRequestDurationMs = engine.resolvedFinalRequestDurationMsOr(lastRequestDurationMs)
         prefs.recordPrimaryAsrRuntimeRequestIfSuccessful(
             engine = engine,
-            fallbackPrimaryVendor = vendor ?: AsrVendor.Volc,
+            fallbackPrimaryVendorId = resolveFinalVendorIdForRecord(),
             audioMs = lastAudioMsForStats,
             requestMs = lastRequestDurationMs
         )
         val doAi = try {
-            prefs.postProcessEnabled && prefs.hasLlmKeys()
+            !skipAiPostProcess && prefs.postProcessEnabled && prefs.hasLlmKeys()
         } catch (
             _: Throwable
         ) {
             false
         }
-        if (doAi || prefs.translationEnabled) {
+        val doTranslate = try {
+            prefs.translationEnabled
+        } catch (
+            _: Throwable
+        ) {
+            false
+        }
+        if (doAi) {
             if (!hasAsrPartial && text.isNotEmpty()) {
                 hasAsrPartial = true
-                safe { callbacks.onPartial(id, text) }
+                safe { callbacks.onPartialWithStage(id, text, "asr") }
             }
             // 执行带 AI 的完整后处理链（IO 在线程内切换）
             sessionScope.launch(Dispatchers.Main) {
@@ -613,7 +893,7 @@ internal class ExternalSpeechSession(
                             if (canceled || postprocCommitted) return@emit
                             if (typed.isEmpty() || typed == lastPostprocPreview) return@emit
                             lastPostprocPreview = typed
-                            safe { callbacks.onPartial(id, typed) }
+                            safe { callbacks.onPartialWithStage(id, typed, "post_process") }
                         },
                         frameDelayMs = 35L,
                         idleStopDelayMs = 1200L,
@@ -640,7 +920,7 @@ internal class ExternalSpeechSession(
                             event = "ai_stream",
                             prev = prevStream,
                             next = streamed,
-                            extra = mapOf("src" to "external", "id" to id, "tw" to true)
+                            extra = mapOf("src" to sourceTag, "id" to id, "tw" to true)
                         )
                         val current = animator.currentText()
                         StreamingPreviewDiag.logVerbose(
@@ -648,7 +928,7 @@ internal class ExternalSpeechSession(
                             event = "typewriter_submit",
                             prev = current,
                             next = streamed,
-                            extra = mapOf("src" to "external", "rush" to false)
+                            extra = mapOf("src" to sourceTag, "rush" to false)
                         )
                         animator.submit(streamed)
                     }
@@ -664,6 +944,7 @@ internal class ExternalSpeechSession(
                         context,
                         prefs,
                         text,
+                        inputContext = currentPostprocessInputContext(),
                         onStreamingUpdate = onStreamingUpdate,
                         aiTimingObserver = object : com.brycewg.asrkb.util.AsrFinalFilters.AiPostprocessTimingObserver {
                             override fun onAiPostprocessStarted() {
@@ -688,7 +969,10 @@ internal class ExternalSpeechSession(
                         },
                         // 外部识别链路同样属于自动流程。
                         promptSelectionMode = com.brycewg.asrkb.util.AsrFinalFilters.PromptSelectionMode.AUTO_IF_ENABLED,
-                        isCancelled = { canceled }
+                        isCancelled = { canceled },
+                        appIdOverride = remoteAppId,
+                        appNameOverride = remoteAppName,
+                        allowLocalAppLookup = allowLocalAppLookup
                     )
                     aiUsed = (res.usedAi && res.ok)
                     aiPostMs = if (res.attempted) res.llmMs else 0L
@@ -720,7 +1004,7 @@ internal class ExternalSpeechSession(
                             event = "typewriter_submit",
                             prev = current,
                             next = finalOut,
-                            extra = mapOf("src" to "external", "rush" to true)
+                            extra = mapOf("src" to sourceTag, "rush" to true)
                         )
                         typewriter.submit(finalOut, rush = true)
                         val finalLen = finalOut.length
@@ -738,7 +1022,7 @@ internal class ExternalSpeechSession(
                             category = "asr",
                             event = "ai_commit",
                             data = StreamingPreviewDiag.shape(lastAsrPartial, finalOut) + mapOf(
-                                "src" to "external",
+                                "src" to sourceTag,
                                 "id" to id,
                                 "aiUsed" to aiUsed,
                                 "twLen" to twLen,
@@ -776,6 +1060,7 @@ internal class ExternalSpeechSession(
                     )
                     safe { callbacks.onError(id, 500, context.getString(com.brycewg.asrkb.R.string.translation_failed)) }
                     safe { callbacks.onState(id, STATE_IDLE, "translation_error") }
+                    resetPostprocessContext()
                     callbacks.onSessionDone(id)
                     return@launch
                 }
@@ -783,6 +1068,7 @@ internal class ExternalSpeechSession(
                 transitionPostprocessToDelivery()
                 // 记录使用统计与识别历史（来源标记为 external；尊重开关）
                 try {
+                    val commitTimestamp = System.currentTimeMillis()
                     val audioMs = lastAudioMsForStats
                     val totalElapsedMs = popTotalElapsedMsForStats()
                     val procMs = computeProcMsForStats()
@@ -793,24 +1079,26 @@ internal class ExternalSpeechSession(
                     ) {
                         out.length
                     }
-                    val vendorForRecord = resolveFinalVendorForRecord()
+                    val vendorIdForRecord = resolveFinalVendorIdForRecord()
                     if (out.isNotBlank()) {
                         AnalyticsManager.recordAsrEvent(
                             context = context,
-                            vendorId = vendorForRecord.id,
+                            vendorId = vendorIdForRecord,
                             audioMs = audioMs,
                             procMs = procMs,
-                            source = "external",
+                            source = sourceTag,
                             aiProcessed = aiUsed,
                             charCount = chars
                         )
                         if (!prefs.disableUsageStats) {
                             prefs.recordUsageCommit(
-                                "external",
-                                vendorForRecord,
+                                sourceTag,
+                                vendorIdForRecord,
                                 audioMs,
                                 chars,
-                                procMs
+                                procMs,
+                                timestamp = commitTimestamp,
+                                aiProcessed = aiUsed
                             )
                         }
                     }
@@ -831,22 +1119,32 @@ internal class ExternalSpeechSession(
                                 totalElapsedMs = totalElapsedMs,
                                 procMs = procMs,
                                 chars = chars,
-                                vendorId = vendorForRecord.id,
+                                vendorId = vendorIdForRecord,
                                 aiProcessed = aiUsed,
                                 aiPostMs = aiPostMs,
                                 aiPostStatus = aiPostStatus,
                                 llmVendorId = llmVendorId,
                                 promptSelection = promptSelection,
-                                translation = translation
+                                translation = translation,
+                                timestamp = commitTimestamp
                             )
                         }
                     }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to add ASR history (external, ai)", e)
+                    Log.e(TAG, "Failed to add ASR history ($sourceTag, ai)", e)
                 }
                 if (canceled) return@launch
-                safe { callbacks.onFinal(id, out) }
+                safe {
+                    callbacks.onFinalWithMetadata(
+                        id,
+                        out,
+                        rawText = text,
+                        polished = aiUsed,
+                        durationMs = lastAudioMsForStats
+                    )
+                }
                 safe { callbacks.onState(id, STATE_IDLE, "final") }
+                resetPostprocessContext()
                 try {
                     callbacks.onSessionDone(id)
                 } catch (
@@ -855,94 +1153,159 @@ internal class ExternalSpeechSession(
                     Log.w(TAG, "remove session on final failed", t)
                 }
             }
+        } else if (doTranslate) {
+            sessionScope.launch(Dispatchers.Main) {
+                if (canceled) return@launch
+                var out = try {
+                    com.brycewg.asrkb.util.AsrFinalFilters.applySimple(context, prefs, text)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "applySimple failed, fallback to raw text", t)
+                    text
+                }
+                var translation: com.brycewg.asrkb.store.TranslationRecord? = null
+                try {
+                    out = com.brycewg.asrkb.translation.TranslationPipeline.translate(
+                        context,
+                        prefs,
+                        out,
+                        historyTiming,
+                        enabled = true
+                    ) { translation = it }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    archiveHistoryFailure(
+                        status = AsrHistoryStore.AsrHistoryStatus.FAILED,
+                        failStage = AsrHistoryStore.AsrHistoryFailStage.TRANSLATION,
+                        failReasonCode = "translation_failed",
+                        rawText = text,
+                        audioAlreadySaved = true
+                    )
+                    safe { callbacks.onError(id, 500, context.getString(com.brycewg.asrkb.R.string.translation_failed)) }
+                    safe { callbacks.onState(id, STATE_IDLE, "translation_error") }
+                    resetPostprocessContext()
+                    callbacks.onSessionDone(id)
+                    return@launch
+                }
+                if (canceled) return@launch
+                completeSimpleFinal(text, out, translation)
+            }
         } else {
             if (canceled) return
-            // 应用简单末处理：去尾标点和预置替换
             val out = try {
                 com.brycewg.asrkb.util.AsrFinalFilters.applySimple(context, prefs, text)
             } catch (t: Throwable) {
                 Log.w(TAG, "applySimple failed, fallback to raw text", t)
                 text
             }
-            try {
-                DebugLogManager.logBase(
-                    category = "asr",
-                    event = "ai_commit",
-                    data = StreamingPreviewDiag.shape(lastAsrPartial, out) + mapOf(
-                        "src" to "external",
-                        "id" to id,
-                        "aiUsed" to false
-                    )
+            completeSimpleFinal(text, out, null)
+        }
+    }
+
+    private fun completeSimpleFinal(
+        rawText: String,
+        out: String,
+        translation: com.brycewg.asrkb.store.TranslationRecord?
+    ) {
+        try {
+            DebugLogManager.logBase(
+                category = "asr",
+                event = "ai_commit",
+                data = StreamingPreviewDiag.shape(lastAsrPartial, out) + mapOf(
+                    "src" to sourceTag,
+                    "id" to id,
+                    "aiUsed" to false
                 )
-            } catch (_: Throwable) { }
-            transitionPostprocessToDelivery()
-            // 记录使用统计与识别历史（来源标记为 external；尊重开关）
-            try {
-                val audioMs = lastAudioMsForStats
-                val totalElapsedMs = popTotalElapsedMsForStats()
-                val procMs = computeProcMsForStats()
-                val chars = try {
-                    com.brycewg.asrkb.util.TextSanitizer.countEffectiveChars(out)
-                } catch (
-                    _: Throwable
-                ) {
-                    out.length
-                }
-                val vendorForRecord = resolveFinalVendorForRecord()
-                if (out.isNotBlank()) {
-                    AnalyticsManager.recordAsrEvent(
-                        context = context,
-                        vendorId = vendorForRecord.id,
-                        audioMs = audioMs,
-                        procMs = procMs,
-                        source = "external",
-                        aiProcessed = false,
-                        charCount = chars
-                    )
-                    if (!prefs.disableUsageStats) {
-                        prefs.recordUsageCommit("external", vendorForRecord, audioMs, chars, procMs)
-                    }
-                }
-                if (!prefs.disableAsrHistory) {
-                    if (out.isBlank()) {
-                        archiveHistoryFailure(
-                            status = AsrHistoryStore.AsrHistoryStatus.FAILED,
-                            failStage = AsrHistoryStore.AsrHistoryFailStage.RECOGNITION,
-                            failReasonCode = AsrFailReasonCodes.EMPTY_RESULT,
-                            rawText = text.takeIf { it.isNotBlank() } ?: lastPartialText,
-                            audioAlreadySaved = true
-                        )
-                    } else {
-                        persistSuccessfulHistory(
-                            text = out,
-                            rawText = text,
-                            audioMs = audioMs,
-                            totalElapsedMs = totalElapsedMs,
-                            procMs = procMs,
-                            chars = chars,
-                            vendorId = vendorForRecord.id,
-                            aiProcessed = false
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to add ASR history (external, simple)", e)
-            }
-            safe { callbacks.onFinal(id, out) }
-            safe { callbacks.onState(id, STATE_IDLE, "final") }
-            try {
-                callbacks.onSessionDone(id)
+            )
+        } catch (_: Throwable) { }
+        transitionPostprocessToDelivery()
+        // 记录使用统计与识别历史（来源标记为 external；尊重开关）
+        try {
+            val commitTimestamp = System.currentTimeMillis()
+            val audioMs = lastAudioMsForStats
+            val totalElapsedMs = popTotalElapsedMsForStats()
+            val procMs = computeProcMsForStats()
+            val chars = try {
+                com.brycewg.asrkb.util.TextSanitizer.countEffectiveChars(out)
             } catch (
-                t: Throwable
+                _: Throwable
             ) {
-                Log.w(TAG, "remove session on final failed", t)
+                out.length
             }
+            val vendorIdForRecord = resolveFinalVendorIdForRecord()
+            if (out.isNotBlank()) {
+                AnalyticsManager.recordAsrEvent(
+                    context = context,
+                    vendorId = vendorIdForRecord,
+                    audioMs = audioMs,
+                    procMs = procMs,
+                    source = sourceTag,
+                    aiProcessed = false,
+                    charCount = chars
+                )
+                if (!prefs.disableUsageStats) {
+                    prefs.recordUsageCommit(
+                        sourceTag,
+                        vendorIdForRecord,
+                        audioMs,
+                        chars,
+                        procMs,
+                        timestamp = commitTimestamp,
+                        aiProcessed = false
+                    )
+                }
+            }
+            if (!prefs.disableAsrHistory) {
+                if (out.isBlank()) {
+                    archiveHistoryFailure(
+                        status = AsrHistoryStore.AsrHistoryStatus.FAILED,
+                        failStage = AsrHistoryStore.AsrHistoryFailStage.RECOGNITION,
+                        failReasonCode = AsrFailReasonCodes.EMPTY_RESULT,
+                        rawText = rawText.takeIf { it.isNotBlank() } ?: lastPartialText,
+                        audioAlreadySaved = true
+                    )
+                } else {
+                    persistSuccessfulHistory(
+                        text = out,
+                        rawText = rawText,
+                        audioMs = audioMs,
+                        totalElapsedMs = totalElapsedMs,
+                        procMs = procMs,
+                        chars = chars,
+                        vendorId = vendorIdForRecord,
+                        aiProcessed = false,
+                        translation = translation,
+                        timestamp = commitTimestamp
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to add ASR history ($sourceTag, simple)", e)
+        }
+        safe {
+            callbacks.onFinalWithMetadata(
+                id,
+                out,
+                rawText = rawText,
+                polished = false,
+                durationMs = lastAudioMsForStats
+            )
+        }
+        safe { callbacks.onState(id, STATE_IDLE, "final") }
+        resetPostprocessContext()
+        try {
+            callbacks.onSessionDone(id)
+        } catch (
+            t: Throwable
+        ) {
+            Log.w(TAG, "remove session on final failed", t)
         }
     }
 
     override fun onError(message: String) {
         if (canceled || !terminalGate.tryFinish()) return
         voxLockInput?.cancel()
+        resetPostprocessContext()
         releaseAutoStopSuppression()
         processingEndUptimeMs = SystemClock.uptimeMillis()
         cancelLocalModelReadyWait()
@@ -959,6 +1322,7 @@ internal class ExternalSpeechSession(
             callbacks.onError(id, 500, message)
             callbacks.onState(id, STATE_ERROR, message)
         }
+        resetPostprocessContext()
         try {
             callbacks.onSessionDone(id)
         } catch (
@@ -977,13 +1341,13 @@ internal class ExternalSpeechSession(
                     event = "partial",
                     prev = lastAsrPartial,
                     next = text,
-                    extra = mapOf("src" to "external", "id" to id)
+                    extra = mapOf("src" to sourceTag, "id" to id)
                 )
                 lastAsrPartial = text
             }
             hasAsrPartial = true
             lastPartialText = text
-            safe { callbacks.onPartial(id, text) }
+            safe { callbacks.onPartialWithStage(id, text, "asr") }
         }
     }
 
@@ -1045,8 +1409,8 @@ internal class ExternalSpeechSession(
             prefs = prefs,
             capture = historyAudioCapture,
             recordId = historyRecordId,
-            source = "external",
-            vendorId = resolveFinalVendorForRecord().id,
+            source = sourceTag,
+            vendorId = resolveFinalVendorIdForRecord(),
             audioMs = lastAudioMsForStats,
             totalElapsedMs = timingTrace?.totalElapsedMs ?: peekTotalElapsedMsForStats(),
             procMs = timingTrace
@@ -1090,19 +1454,20 @@ internal class ExternalSpeechSession(
         aiPostStatus: AsrHistoryStore.AiPostStatus = AsrHistoryStore.AiPostStatus.NONE,
         llmVendorId: String? = null,
         promptSelection: PromptSelectionStatus? = null,
-        translation: com.brycewg.asrkb.store.TranslationRecord? = null
+        translation: com.brycewg.asrkb.store.TranslationRecord? = null,
+        timestamp: Long = System.currentTimeMillis()
     ) {
         val timingTrace = takeSuccessfulTimingTrace()
         val record = AsrHistoryStore.AsrHistoryRecord(
             id = historyRecordId,
-            timestamp = System.currentTimeMillis(),
+            timestamp = timestamp,
             text = text,
             rawText = rawText,
             vendorId = vendorId,
             audioMs = audioMs,
             totalElapsedMs = timingTrace?.totalElapsedMs ?: totalElapsedMs,
             procMs = procMs,
-            source = "external",
+            source = sourceTag,
             aiProcessed = aiProcessed,
             aiPostMs = aiPostMs,
             aiPostStatus = aiPostStatus,
@@ -1122,10 +1487,10 @@ internal class ExternalSpeechSession(
                     retention
                 )
                 timingTrace?.let { trace ->
-                    com.brycewg.asrkb.store.AsrHistoryTimingDiagnostics.logSaved("external", trace)
+                    com.brycewg.asrkb.store.AsrHistoryTimingDiagnostics.logSaved(sourceTag, trace)
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to add ASR history (external)", e)
+                Log.e(TAG, "Failed to add ASR history ($sourceTag)", e)
             }
         }
     }

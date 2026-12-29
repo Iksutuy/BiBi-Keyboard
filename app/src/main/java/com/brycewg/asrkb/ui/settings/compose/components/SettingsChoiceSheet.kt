@@ -9,13 +9,16 @@
 package com.brycewg.asrkb.ui.settings.compose.components
 
 import androidx.annotation.ColorRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,19 +27,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +77,9 @@ internal data class SettingsChoiceItem(
     val title: String,
     val originalIndex: Int,
     val tags: List<SettingsChoiceTag> = emptyList(),
-    val recommended: Boolean = false
+    val recommended: Boolean = false,
+    val leadingIcon: (@Composable (BibiUiMode) -> Unit)? = null,
+    val subtitle: String? = null
 )
 
 internal data class SettingsChoiceGroup(
@@ -85,7 +92,9 @@ internal data class SettingsChoiceSheetState(
     val groups: List<SettingsChoiceGroup>,
     val selectedIndex: Int,
     val onSelected: (Int) -> Unit,
-    val header: (@Composable (BibiUiMode) -> Unit)? = null
+    val header: (@Composable (BibiUiMode) -> Unit)? = null,
+    val presentationKey: Any? = null,
+    val showSelectionIndicator: Boolean = true
 )
 
 /** Reusable state holder for provider -> model and other cascading choice sheets. */
@@ -170,7 +179,7 @@ private fun MaterialChoiceSheet(
     onDismiss: () -> Unit
 ) {
     if (state == null) return
-    key(state.title, state.groups, state.selectedIndex) {
+    key(state.presentationKey ?: Triple(state.title, state.groups, state.selectedIndex)) {
         MaterialSettingsSheetScaffold(
             title = state.title,
             onDismiss = onDismiss,
@@ -191,8 +200,10 @@ private fun MiuixChoiceSheet(
     onDismiss: () -> Unit
 ) {
     if (state == null) return
-    var show by remember(state) { mutableStateOf(true) }
-    var afterDismiss by remember(state) { mutableStateOf<(() -> Unit)?>(null) }
+    val presentationKey = state.presentationKey ?: state
+    var show by remember(presentationKey) { mutableStateOf(true) }
+    var afterDismiss by remember(presentationKey) { mutableStateOf<(() -> Unit)?>(null) }
+    val currentState by rememberUpdatedState(state)
     // insideMargin 是上下对称的；为避免底部空白挡住列表，这里改为 0，
     // 标题顶部留白改由下方自绘标题承担。
     OverlayDialog(
@@ -206,12 +217,12 @@ private fun MiuixChoiceSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             MiuixDialogTitle(
-                text = state.title,
+                text = currentState.title,
                 topPadding = SettingsLayoutMetrics.SheetDialogTitleTopPadding,
                 horizontalPadding = SettingsLayoutMetrics.ComponentSpacing
             )
             ChoiceSheetList(
-                state = state,
+                state = currentState,
                 uiMode = BibiUiMode.Miuix,
                 onDismiss = { action ->
                     afterDismiss = action
@@ -228,7 +239,7 @@ private fun ChoiceSheetList(
     uiMode: BibiUiMode,
     onDismiss: (afterDismiss: () -> Unit) -> Unit
 ) {
-    var selectionHandled by remember(state) { mutableStateOf(false) }
+    var selectionHandled by remember(state.presentationKey ?: state) { mutableStateOf(false) }
     val hapticTap = LocalSettingsHapticTap.current
     val visibleGroups = state.groups.filter { it.items.isNotEmpty() }
     if (visibleGroups.isEmpty()) return
@@ -251,10 +262,11 @@ private fun ChoiceSheetList(
             ) { index, item ->
                 SettingsChoiceItemRow(
                     item = item,
-                    selected = item.originalIndex == state.selectedIndex,
+                    selected = state.showSelectionIndicator && item.originalIndex == state.selectedIndex,
                     uiMode = uiMode,
                     index = index,
                     count = group.items.size,
+                    showSelectionIndicator = state.showSelectionIndicator,
                     onClick = {
                         if (selectionHandled) return@SettingsChoiceItemRow
                         selectionHandled = true
@@ -300,7 +312,8 @@ internal fun SettingsChoiceItemRow(
     index: Int,
     count: Int,
     miuixInsideMargin: PaddingValues = SettingsLayoutMetrics.PreferenceRowInsideMargin,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    showSelectionIndicator: Boolean = true
 ) {
     when (uiMode) {
         BibiUiMode.Material -> {
@@ -308,94 +321,143 @@ internal fun SettingsChoiceItemRow(
                 index = index,
                 count = count,
                 color = MaterialTheme.colorScheme.surfaceColorAtElevation(SettingsLayoutMetrics.MaterialSectionElevation),
-                selection = Modifier.selectable(
-                    selected = selected,
-                    role = Role.RadioButton,
-                    onClick = onClick
-                )
+                selection = if (showSelectionIndicator) {
+                    Modifier.selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+                }
             ) { itemModifier ->
-                ListItem(
-                    modifier = itemModifier,
-                    headlineContent = { ChoiceTitle(item = item, uiMode = uiMode, selected = selected) },
-                    supportingContent = item.tags.takeIf { it.isNotEmpty() }?.let { tags ->
-                        { ChoiceTags(tags = tags) }
-                    },
-                    trailingContent = {
-                        RadioButton(
-                            selected = selected,
-                            onClick = null
+                Column(
+                    modifier = itemModifier
+                        .fillMaxWidth()
+                        .heightIn(min = SettingsLayoutMetrics.SettingsPreferenceMinHeight)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item.leadingIcon?.let { leadingIcon ->
+                            leadingIcon(BibiUiMode.Material)
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
+                                CompositionLocalProvider(
+                                    LocalContentColor provides MaterialTheme.colorScheme.onSurface
+                                ) {
+                                    ChoiceTitle(item = item, uiMode = uiMode, selected = selected)
+                                }
+                            }
+                        }
+                        if (showSelectionIndicator) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = null
+                            )
+                        }
+                    }
+                    item.tags.takeIf { it.isNotEmpty() }?.let { tags ->
+                        ChoiceTags(
+                            tags = tags,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    },
-                    overlineContent = null,
-                    leadingContent = null,
-                    colors = ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                        supportingColor = MaterialTheme.colorScheme.outline
-                    ),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp
-                )
+                    }
+                }
             }
         }
 
-        BibiUiMode.Miuix -> if (item.recommended) {
-            BasicComponent(
-                modifier = Modifier.semantics { this.selected = selected },
-                insideMargin = miuixInsideMargin,
-                onClick = onClick,
-                role = Role.RadioButton,
-                endActions = { MiuixRadioButton(selected = selected, onClick = null) },
-                bottomAction = item.tags.takeIf { it.isNotEmpty() }?.let { tags ->
-                    { ChoiceTags(tags = tags) }
-                }
-            ) {
-                ChoiceTitle(item = item, uiMode = uiMode, selected = selected)
+        BibiUiMode.Miuix -> {
+            val tags: (@Composable () -> Unit)? = if (item.tags.isNotEmpty()) {
+                { ChoiceTags(tags = item.tags) }
+            } else {
+                null
             }
-        } else {
-            RadioButtonPreference(
-                title = item.title,
-                insideMargin = miuixInsideMargin,
-                selected = selected,
-                onClick = onClick,
-                radioButtonLocation = RadioButtonLocation.End,
-                bottomAction = item.tags.takeIf { it.isNotEmpty() }?.let { tags ->
-                    { ChoiceTags(tags = tags) }
+            if (!showSelectionIndicator) {
+                BasicComponent(
+                    insideMargin = miuixInsideMargin,
+                    startAction = item.leadingIcon?.let { leadingIcon ->
+                        { leadingIcon(BibiUiMode.Miuix) }
+                    },
+                    onClick = onClick,
+                    role = Role.Button,
+                    bottomAction = tags
+                ) {
+                    ChoiceTitle(item = item, uiMode = uiMode, selected = false)
                 }
-            )
+            } else if (item.recommended) {
+                BasicComponent(
+                    modifier = Modifier.semantics { this.selected = selected },
+                    insideMargin = miuixInsideMargin,
+                    startAction = item.leadingIcon?.let { leadingIcon ->
+                        { leadingIcon(BibiUiMode.Miuix) }
+                    },
+                    onClick = onClick,
+                    role = Role.RadioButton,
+                    endActions = { MiuixRadioButton(selected = selected, onClick = null) },
+                    bottomAction = tags
+                ) {
+                    ChoiceTitle(item = item, uiMode = uiMode, selected = selected)
+                }
+            } else {
+                RadioButtonPreference(
+                    title = item.title,
+                    summary = item.subtitle?.takeIf { it.isNotBlank() },
+                    insideMargin = miuixInsideMargin,
+                    selected = selected,
+                    onClick = onClick,
+                    radioButtonLocation = RadioButtonLocation.End,
+                    startAction = item.leadingIcon?.let { leadingIcon ->
+                        { leadingIcon(BibiUiMode.Miuix) }
+                    },
+                    bottomAction = tags
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ChoiceTitle(item: SettingsChoiceItem, uiMode: BibiUiMode, selected: Boolean) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        when (uiMode) {
-            BibiUiMode.Material -> MaterialText(item.title, modifier = Modifier.weight(1f, fill = false))
-            BibiUiMode.Miuix -> MiuixText(
-                text = item.title,
-                modifier = Modifier.weight(1f, fill = false),
-                style = MiuixTheme.textStyles.headline1,
-                fontWeight = FontWeight.Medium,
-                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
-            )
-        }
-        if (item.recommended) {
-            val description = stringResource(R.string.asr_vendor_tag_recommended)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             when (uiMode) {
-                BibiUiMode.Material -> Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = description,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                BibiUiMode.Material -> MaterialText(item.title, modifier = Modifier.weight(1f, fill = false))
+                BibiUiMode.Miuix -> MiuixText(
+                    text = item.title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MiuixTheme.textStyles.headline1,
+                    fontWeight = FontWeight.Medium,
+                    color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
                 )
-                BibiUiMode.Miuix -> MiuixIcon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = description,
-                    tint = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+            }
+            if (item.recommended) {
+                AsrRecommendationStar(uiMode)
+            }
+        }
+        item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
+            when (uiMode) {
+                BibiUiMode.Material -> MaterialText(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                BibiUiMode.Miuix -> MiuixText(
+                    text = subtitle,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2
                 )
             }
         }
@@ -403,7 +465,26 @@ private fun ChoiceTitle(item: SettingsChoiceItem, uiMode: BibiUiMode, selected: 
 }
 
 @Composable
-private fun ChoiceTags(
+internal fun AsrRecommendationStar(uiMode: BibiUiMode) {
+    val description = stringResource(R.string.asr_vendor_tag_recommended)
+    when (uiMode) {
+        BibiUiMode.Material -> Icon(
+            imageVector = Icons.Rounded.Star,
+            contentDescription = description,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+        BibiUiMode.Miuix -> MiuixIcon(
+            imageVector = Icons.Rounded.Star,
+            contentDescription = description,
+            tint = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+internal fun ChoiceTags(
     tags: List<SettingsChoiceTag>,
     modifier: Modifier = Modifier
 ) {

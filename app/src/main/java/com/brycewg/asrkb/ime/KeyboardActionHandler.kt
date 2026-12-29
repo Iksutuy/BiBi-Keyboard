@@ -17,6 +17,7 @@ import com.brycewg.asrkb.store.AsrHistoryStore
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.store.debug.DebugLogManager
 import com.brycewg.asrkb.store.debug.StreamingPreviewDiag
+import com.brycewg.asrkb.ui.ExternalEditorPrivacy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ class KeyboardActionHandler(
 
     companion object {
         private const val TAG = "KeyboardActionHandler"
+        private const val POSTPROCESS_INPUT_CONTEXT_CHARS = 1500
     }
 
     // 回调接口：通知 UI 更新
@@ -92,6 +94,8 @@ class KeyboardActionHandler(
         pendingRetryOwnerProvider = {
             asrManager.getEngine() as? ProgressiveRetryStatusOwner
         },
+        primaryVendorProvider = { asrManager.peekSessionPrimaryVendor() },
+        primaryVendorIdProvider = { asrManager.peekSessionPrimaryVendorId() },
         onTimeout = {
             dropPendingFinal = true
             dictationSession.cancelRecording()
@@ -101,7 +105,9 @@ class KeyboardActionHandler(
                 failReasonCode = AsrFailReasonCodes.TIMEOUT
             )
             transitionToIdle()
-        }
+        },
+        backupVendorProvider = { asrManager.peekSessionBackupVendor() },
+        backupVendorIdProvider = { asrManager.peekSessionBackupVendorId() }
     )
 
     private val commitRecorder = AsrCommitRecorder(
@@ -166,6 +172,7 @@ class KeyboardActionHandler(
         uiListenerProvider = { uiListener },
         currentStateProvider = { currentState },
         getCurrentInputConnection = { getCurrentInputConnection() },
+        getCurrentEditorInfo = { getCurrentEditorInfo() },
         isCancelled = { seq -> seq != opSeq },
         getLastAsrCommitText = { sessionContext.lastAsrCommitText },
         updateSessionContext = { transform -> sessionContext = transform(sessionContext) },
@@ -186,6 +193,8 @@ class KeyboardActionHandler(
         saveUndoSnapshot = { ic -> saveUndoSnapshot(ic) },
         getLastAsrCommitText = { sessionContext.lastAsrCommitText },
         updateSessionContext = { transform -> sessionContext = transform(sessionContext) },
+        getCurrentInputConnection = { getCurrentInputConnection() },
+        getCurrentEditorInfo = { getCurrentEditorInfo() },
         logTag = TAG
     )
 
@@ -1306,11 +1315,38 @@ class KeyboardActionHandler(
         try {
             uiListener?.onHideRetryChip()
         } catch (_: Throwable) {}
-        val state = KeyboardState.Listening()
+        val state = KeyboardState.Listening(
+            inputContext = capturePostprocessInputContext()
+        )
         beginDictationSession()
         transitionToState(state)
         asrManager.startRecording(state)
         uiListener?.onStatusMessage(context.getString(R.string.status_listening))
+    }
+
+    private fun capturePostprocessInputContext(): LlmPostProcessor.InputFieldContext? {
+        if (!prefs.postprocInputContextEnabled) return null
+        val editorInfo = getCurrentEditorInfo() ?: return null
+        if (!ExternalEditorPrivacy.isEligible(editorInfo.inputType, editorInfo.imeOptions)) return null
+        val ic = getCurrentInputConnection() ?: return null
+        val before = inputHelper.getTextBeforeCursor(ic, POSTPROCESS_INPUT_CONTEXT_CHARS)
+            ?.toString()
+            ?.takeLast(POSTPROCESS_INPUT_CONTEXT_CHARS)
+            ?: ""
+        val after = inputHelper.getTextAfterCursor(ic, POSTPROCESS_INPUT_CONTEXT_CHARS)
+            ?.toString()
+            ?.take(POSTPROCESS_INPUT_CONTEXT_CHARS)
+            ?: ""
+        val selected = inputHelper.getSelectedText(ic, 0)
+            ?.toString()
+            ?.take(POSTPROCESS_INPUT_CONTEXT_CHARS)
+            ?: ""
+        if (before.isBlank() && after.isBlank() && selected.isBlank()) return null
+        return LlmPostProcessor.InputFieldContext(
+            beforeCursor = before,
+            afterCursor = after,
+            selectedText = selected
+        )
     }
 
     /** 开始新听写时绑定输入框与选区；同字段同连接的 restart 不重建绑定。 */

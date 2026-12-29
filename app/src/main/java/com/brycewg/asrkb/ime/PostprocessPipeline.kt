@@ -11,6 +11,7 @@ import com.brycewg.asrkb.store.debug.StreamingPreviewDiag
 import com.brycewg.asrkb.util.AsrFinalFilters
 import com.brycewg.asrkb.util.TextSanitizer
 import com.brycewg.asrkb.util.TypewriterTextAnimator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 
 internal class PostprocessPipeline(
@@ -33,6 +34,7 @@ internal class PostprocessPipeline(
 
     suspend fun process(
         text: String,
+        inputContext: LlmPostProcessor.InputFieldContext? = null,
         isCancelled: () -> Boolean,
         onStreamingText: (String) -> Unit,
         onFinalReady: () -> Unit,
@@ -52,12 +54,16 @@ internal class PostprocessPipeline(
             } else {
                 text
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             text
         }
 
         val typewriterEnabled = try {
             prefs.postprocTypewriterEnabled
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             true
         }
@@ -100,6 +106,7 @@ internal class PostprocessPipeline(
                 prefs,
                 text,
                 llmPostProcessor,
+                inputContext = inputContext,
                 onStreamingUpdate = onStreamingUpdate,
                 promptOverride = promptOverride,
                 forceAi = forceAi,
@@ -108,11 +115,15 @@ internal class PostprocessPipeline(
                 isCancelled = isCancelled,
                 onPolishPrompt = onPolishPrompt
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Log.e(logTag, "applyWithAi failed", t)
             // 统一回退到 applySimple，确保语音预设仍然生效
             val fallback = try {
                 AsrFinalFilters.applySimple(context, prefs, text)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 rawText
             }
@@ -140,6 +151,8 @@ internal class PostprocessPipeline(
             // 若 AI 返回空文本，回退到简单后处理（包含正则/繁体），而非仅使用预修剪文本
             try {
                 AsrFinalFilters.applySimple(context, prefs, text)
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 Log.w(logTag, "applySimple fallback after blank AI result failed", t)
                 rawText
