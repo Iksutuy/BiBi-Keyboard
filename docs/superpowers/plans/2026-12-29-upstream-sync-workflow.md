@@ -74,12 +74,12 @@
 ## Task 3：验证、PR、评审与启用
 
 **步骤：**
-- [ ] 运行完整本地验证：脚本单测、`python3 -m py_compile`、workflow YAML 解析、`git diff --check`、`git status` 干净。
-- [ ] 独立评审（子代理）审查脚本、workflow、测试、文档；修复阻塞问题并复跑验证。
-- [ ] push 分支并开 PR；PR 描述包含变更、验证、风险/回滚、当前 v5 beta 会因代码冲突停下并开 issue 的预期。
-- [ ] 合并 PR（merge commit；用户已授权推进本仓库维护，若用户撤回则停在 PR）。
-- [ ] 在 main 上手动 `workflow_dispatch` 验证：dry run 或实际运行；确认当前 v5 beta 冲突按预期停止/issue、未合并/未发版；记录 workflow run 结果。
-- [ ] 更新记忆库、清理 worktree/分支；向用户报告。
+- [x] 运行完整本地验证：脚本单测、`python3 -m py_compile`、workflow YAML 解析、`git diff --check`、`git status` 干净。
+- [x] 独立评审（子代理）审查脚本、workflow、测试、文档；修复阻塞问题并复跑验证。
+- [x] push 分支并开 PR；PR 描述包含变更、验证、风险/回滚、当前 v5 beta 会因代码冲突停下并开 issue 的预期。
+- [x] 合并 PR（merge commit；用户已授权推进本仓库维护，若用户撤回则停在 PR）。
+- [x] 在 main 上手动 `workflow_dispatch` 验证：dry run 或实际运行；确认当前 v5 beta 冲突按预期停止/issue、未合并/未发版；记录 workflow run 结果。
+- [x] 更新记忆库、清理 worktree/分支；向用户报告。
 
 **验收：** workflow 存在于 `main`；脚本测试与构建校验有证据；首次运行按设计处理 `v5.0.0-beta.1` 冲突（不合并、不发版，issue 创建/更新）；用户得到明确结果与后续人工处理入口。
 
@@ -97,3 +97,10 @@
 - 修复 `prepare` 可能执行合并后仓库 Python 的问题：`HEAD:scripts/upstream_sync.py` 复制到 `/tmp`，以 `python3 -I -P /tmp/upstream_sync.py` 隔离执行；helper 单测移到只读 `verify` job，与构建一起在无写权限环境运行。
 - 修复 dispatch 重复触发风险：仅 `gh workflow run` 命令失败时重试；命令成功后只轮询确认 run 出现，不重复 dispatch；改用 jq `first(...) // empty` 避免 `head -1` 与 pipefail 冲突。
 - README 当前基线替换限定在包含当前版本的行；测试增至 36 个；合同测试覆盖顶层 env、job 边界与可信 `/tmp` helper。
+
+## 实际验证结果（2026-12-29）
+
+- PR #12 已合并（merge commit `3400f2f4`）。
+- 首次实际运行 `52527864539`：`Prepare upstream sync` 按预期在冲突处理阶段失败；`Report prepare failure` 成功创建 issue #13（`[upstream-sync] v5.0.0-beta.1 blocked`，列出 21 个冲突文件）；未推送/未合并/未发版。`Build verification`、`Merge and trigger release` 均 skipped。
+- 第二次实际运行 `52528033821`：检测到同 tag 的 open issue #13 后跳过，`Prepare upstream sync` 成功（其余 job skipped），未产生重复 issue。
+- 因当前 v5 beta 代码冲突，PR/构建/合并/Release dispatch 主路径尚未实际走通，待首个无代码冲突 Release 验证。

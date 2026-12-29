@@ -162,7 +162,7 @@ git merge-base --is-ancestor upstream/main origin/main   # 应为 0
 需要仓库设置：`can_approve_pull_request_reviews=true`（允许 `GITHUB_TOKEN` 创建/合并 PR）且 Issues 已启用（本仓库此前关闭，2026-12-29 已启用）。workflow 按 job 声明最小权限，顶层 env 定义 `UPSTREAM_REPO`/`FORK_REPO`，不把上游构建与写权限放在同一 job。
 
 注意：
-- 当前上游最高 Release 为 `v5.0.0-beta.1`，其与 fork 存在代码/资源/上游 release workflow 冲突（21 个文件）；首次实际运行预期会创建 issue 并停止，不会合并或发版。代码冲突需人工处理后，后续 Release 才能继续自动同步。
+- 当前上游最高 Release 为 `v5.0.0-beta.1`，其与 fork 存在代码/资源/上游 release workflow 冲突（21 个文件）。2026-12-29 首次实际运行 `52527864539` 已在冲突处理阶段停止并创建 issue [#13](https://github.com/Iksutuy/BiBi-Keyboard/issues/13)，未推送/未合并/未发版；第二次运行 `52528033821` 检测到 open issue 后跳过。代码冲突需人工处理后，关闭 issue 再重试。
 - 现有 `release-on-version-bump.yml` 未修改且固定 `prerelease: false`：即使同步上游 Pre-release，fork 的 GitHub Release 仍按正式 Release 标记。
 - 若 Release workflow 被 dispatch 后自身构建失败，同步 workflow 不等待/不自动重试；失败在 Actions 中独立可见，可手动 force_release 重跑。
 

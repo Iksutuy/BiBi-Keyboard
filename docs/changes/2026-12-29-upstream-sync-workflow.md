@@ -31,6 +31,7 @@ fork 的上游同步此前依赖 `UPSTREAM_SYNC.md` 手工执行；用户希望�
 - Important（已记录限制）：现有 `release-on-version-bump.yml` 未修改且固定 `prerelease: false`；同步上游 Pre-release 后 fork GitHub Release 仍按正式 Release 标记。
 - Minor（已修复）：测试 fixture 行首冲突标记导致 `git diff --check main` 失败 → 改为缩进标记并让解析器支持；新增 workflow 合同/真实 release 正则测试；分支加 `run_attempt`、合并后删分支；`PYTHONDONTWRITEBYTECODE=1` + `.gitignore`；移除未使用输出并延长 mergeable 轮询。
 - 未修复/边界：Release workflow 被 dispatch 后自身失败不自动重试（Actions 独立可见）；自动 PR/合并/Release dispatch 路径需在首个无代码冲突 Release 上首次完整验证；Pre-release 仍以正式 Release 标记（现有 workflow 固定 `prerelease: false`，未修改）；issue 去重依赖精确标题与最多 100 个 open issue。
+- 实际验证（2026-12-29）：PR #12 merge commit `3400f2f4`；首次运行 `52527864539` 在冲突处理阶段失败并创建 issue #13（21 个冲突文件，未推送/未合并/未发版）；第二次运行 `52528033821` 检测到 open issue #13 后成功跳过。
 
 ## 验证证据
 
@@ -44,6 +45,13 @@ fork 的上游同步此前依赖 `UPSTREAM_SYNC.md` 手工执行；用户希望�
   - 临时 worktree 预演 `merge v5.0.0-beta.1` 产出 21 个冲突文件；`resolve-conflicts` 返回 1（`unsupported conflict: .github/workflows/release-on-version-bump.yml`），未修改冲突文件。
   - 真实上游 v5 CHANGELOG 段生成的新 fork 段可被 release workflow 现有正则提取（中文 1812 字符 / 英文 4474 字符）。
   - 6 个 README 当前版本与第一处反引号基线替换 smoke 通过。
+
+## 实际 workflow 验证（2026-12-29）
+
+- PR #12 已合并到 `main`：merge commit `3400f2f4`。
+- Run `52527864539`（workflow_dispatch，`main`）：`Prepare upstream sync` 在 `Merge upstream release and prepare release files` 阶段因 v5 beta 非白名单冲突失败；`Report prepare failure` 成功创建 issue #13 `[upstream-sync] v5.0.0-beta.1 blocked`，列出 21 个冲突文件；`verify`/`finalize`/`report-verify-failure` 均 skipped。未 push 分支、未合并、未发版。
+- Run `52528033821`：`Detect latest upstream release` 命中 open issue #13 后 `sync_needed=false`；`Prepare upstream sync` 成功，其余 job skipped，未重复创建 issue。验证了 open-issue 跳过逻辑。
+- 由于当前上游 v5 beta 与 fork 存在真实代码冲突，PR/构建/合并/dispatch Release 的主路径尚未实际走通；待首个无代码冲突的上游 Release 验证。
 
 ## 版本评估
 
