@@ -12,7 +12,7 @@
 | 项目 | 审计值 |
 |---|---|
 | fork 同步前 `origin/main` | `55699908`（Merge PR #14，自动同步 workflow 文档） |
-| 同步分支 / merge commit | `chore/sync-upstream-5.0.0-beta.1`；merge `21b86d51`（双亲 `55699908` + `e134fde5`） |
+| 同步分支 / merge commit | `chore/sync-upstream-5.0.0-beta.1`；分支 merge `21b86d51`（双亲 `55699908` + `e134fde5`）；PR #15；main merge `11000ae4` |
 | 上游 tag | `v5.0.0-beta.1` = `e134fde521c244049ced2cb3f03c8cb02ae7114e` |
 | 上游 `upstream/main` | `8f2c651f`（比 tag 多 3 个提交：`fa976c20` 移除 hiddenapibypass/预测返回开关、`9c9f420e` 清理 Kotlin 警告、`8f2c651f` 隔离翻译下载入口 R8 lambda；本次未合入） |
 | 冲突文件 | 21 个：`Prefs.kt`、`PrefsKeys.kt`、`DashScopePrefsCompat.kt`、旧 DashScope 引擎/UI（5 个 `UD`）、`AsrSettingsRouteContent/Contract.kt`、5 个 `strings_dashscope.xml`、`DashScopePrefsCompatTest.kt`、`app/build.gradle.kts`、`app/proguard-rules.pro`、`.github/workflows/release-on-version-bump.yml`、`CHANGELOG*.md` |
@@ -21,6 +21,7 @@
 | 本次验证 | `:app:compileDebugKotlin` 通过；`:app:ktlintMainSourceSetCheck` 通过；聚焦 `DashScopePrefsCompatTest` 6/6 通过；`scripts/test_upstream_sync.py` 36/36 通过；`scripts/test_dashscope_plugin_contract.py` 4/4 通过；`node --check` 通过。完整 `:app:compileDebugUnitTestKotlin` 仍被 3 个既有无关测试源编译错误阻塞（`VadDetectorTuningTest`、`InputConnectionHelperStreamingPreviewTest`、`KeyboardLayoutBundleTest`）；`OpenSourceVadEndToEndVerificationTest` 因上游 v5 删除多个旧引擎文件而基线失败，未修改该测试 |
 | 保留特性 | SUI 直连/增强保活、普通保活自愈、后台麦克风前台、DashScope 百炼端点/Workspace（插件实现）、fork 发布流程/文档 |
 | 本次决策 | 只同步上游 release tag（与自动 workflow 一致），不合入 tag 后 3 个未发布提交；合并后关闭 issue #13 |
+| 落地结果 | PR #15 已合并（`11000ae4`）；Release workflow run `52546002519` 成功，发布 Pre-release `v5.0.0-beta.1-sui.1`（`arm64-v8a` + `armeabi-v7a` APK）；按上游 v5 行为 `version.json` 保持 `4.7.2-sui.1`；issue #13 已关闭；手动 `upstream-sync.yml` dry run `52549994818` 成功 |
 
 ## 1.1 历史审计（2026-12-24，v4.7.2 同步后）
 
