@@ -983,6 +983,16 @@ class WorkflowContractTests(unittest.TestCase):
             "pattern = rf'(## v?{re.escape(version)}(?=\\s|$)[^\\n]*\\n)(.*?)(?=\\n---|\\n## |\\Z)'",
             release,
         )
+        # release workflow must keep fork repo-aware version.json download URLs.
+        self.assertEqual(
+            2,
+            release.count(
+                "repo = os.environ.get('GITHUB_REPOSITORY', 'Iksutuy/BiBi-Keyboard')"
+            ),
+        )
+        self.assertNotIn(
+            "https://github.com/BryceWG/BiBi-Keyboard/releases/tag/{tag}", release
+        )
 
 if __name__ == "__main__":
     unittest.main()
