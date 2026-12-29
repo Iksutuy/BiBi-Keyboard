@@ -277,7 +277,7 @@ jobs:
           python-version: "3.12"
 
       - name: Run upstream sync helper tests
-        run: python3 -m unittest discover -s scripts -p "test_upstream_sync.py" -v
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
