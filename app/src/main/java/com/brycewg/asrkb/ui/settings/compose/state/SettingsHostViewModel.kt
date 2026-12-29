@@ -144,6 +144,30 @@ class SettingsHostViewModel(
             backStack = when (route) {
                 BibiSettingsRoute.FloatingWriteCompatibility,
                 BibiSettingsRoute.FloatingMenuEditor -> listOf(BibiSettingsRoute.Home, BibiSettingsRoute.Floating, route)
+                BibiSettingsRoute.RemoteAsr -> listOf(
+                    BibiSettingsRoute.Home,
+                    BibiSettingsRoute.Input,
+                    route
+                )
+                BibiSettingsRoute.AsrProviderManager -> listOf(
+                    BibiSettingsRoute.Home,
+                    BibiSettingsRoute.Asr,
+                    route
+                )
+
+                is BibiSettingsRoute.AsrPluginEditor -> listOf(
+                    BibiSettingsRoute.Home,
+                    BibiSettingsRoute.Asr,
+                    BibiSettingsRoute.AsrProviderManager,
+                    route
+                )
+
+                BibiSettingsRoute.AsrPluginMarket -> listOf(
+                    BibiSettingsRoute.Home,
+                    BibiSettingsRoute.Asr,
+                    route
+                )
+
                 else -> listOf(BibiSettingsRoute.Home, route)
             }
         )
@@ -161,11 +185,15 @@ class SettingsHostViewModel(
         BibiSettingsRoute.UiSettings,
         BibiSettingsRoute.KeyboardLayout,
         BibiSettingsRoute.RecordingTest,
+        BibiSettingsRoute.RemoteAsr,
         BibiSettingsRoute.Floating,
         BibiSettingsRoute.FloatingMenuEditor,
         BibiSettingsRoute.FloatingWriteCompatibility -> 0
 
         BibiSettingsRoute.Asr,
+        BibiSettingsRoute.AsrProviderManager,
+        is BibiSettingsRoute.AsrPluginEditor,
+        BibiSettingsRoute.AsrPluginMarket,
         BibiSettingsRoute.Ai,
         BibiSettingsRoute.Translation,
         BibiSettingsRoute.PromptSelection,
@@ -178,6 +206,7 @@ class SettingsHostViewModel(
         BibiSettingsRoute.About,
         BibiSettingsRoute.Paywall,
         BibiSettingsRoute.UsageStats,
+        is BibiSettingsRoute.AnnualReport,
         BibiSettingsRoute.Search,
         BibiSettingsRoute.Home -> 2
     }

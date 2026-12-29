@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.brycewg.asrkb.R
 import com.brycewg.asrkb.store.AsrHistoryStore
 import com.brycewg.asrkb.store.Prefs
+import com.brycewg.asrkb.store.PromptSelectionFailReason
 import com.brycewg.asrkb.ui.AsrVendorUi
 import com.brycewg.asrkb.ui.settings.ai.PromptSelectionPreviewViewModel
 import com.brycewg.asrkb.ui.settings.compose.components.SettingsActionButton
@@ -285,16 +286,14 @@ private fun PreviewHistoryCardContent(
 @Composable
 private fun historyMetadata(timestamp: Long, vendorId: String, source: String): String {
     val context = LocalContext.current
-    val vendor = AsrVendorUi.ordered()
-        .firstOrNull { it.id == vendorId }
-        ?.let { AsrVendorUi.name(context, it) }
-        ?: vendorId
+    val vendor = AsrVendorUi.providerName(context, vendorId)
     val date = Date(timestamp)
     val dateText = DateFormat.getMediumDateFormat(context).format(date)
     val timeText = DateFormat.getTimeFormat(context).format(date)
     val sourceLabel = when (source) {
         "floating" -> stringResource(R.string.source_floating_full)
         "external" -> stringResource(R.string.source_external_full)
+        "remote" -> stringResource(R.string.source_remote_full)
         "ime" -> stringResource(R.string.source_ime_full)
         else -> source
     }
@@ -304,6 +303,8 @@ private fun historyMetadata(timestamp: Long, vendorId: String, source: String): 
 @Composable
 private fun previewResultSummary(result: PromptSelectionPreviewViewModel.PreviewResult): String {
     val name = when {
+        result.failureReason == PromptSelectionFailReason.LOW_CONFIDENCE ->
+            stringResource(R.string.prompt_selection_reason_low_confidence)
         !result.succeeded ->
             result.matchedTitle
                 ?.takeIf { it.isNotBlank() }
@@ -312,13 +313,14 @@ private fun previewResultSummary(result: PromptSelectionPreviewViewModel.Preview
         else -> result.matchedTitle.orEmpty()
     }
     val elapsed = stringResource(R.string.prompt_selection_preview_elapsed, result.elapsedMs)
-    val suffix = when {
-        result.usedFallback -> " · ${stringResource(R.string.prompt_selection_preview_fallback)}"
-        result.succeeded && result.matchProbability != null -> {
-            val percent = kotlin.math.round(result.matchProbability * 100.0).toInt()
-            " · ${stringResource(R.string.prompt_selection_preview_confidence, percent)}"
-        }
-        else -> ""
+    val confidence = result.matchProbability?.let { probability ->
+        val percent = kotlin.math.round(probability * 100.0).toInt()
+        " · ${stringResource(R.string.prompt_selection_preview_confidence, percent)}"
+    }.orEmpty()
+    val fallback = if (result.usedFallback) {
+        " · ${stringResource(R.string.prompt_selection_preview_fallback)}"
+    } else {
+        ""
     }
-    return "$name · $elapsed$suffix"
+    return "$name · $elapsed$confidence$fallback"
 }

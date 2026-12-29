@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.toMutableStateList
+import com.brycewg.asrkb.ui.annualreport.AnnualReportScreen
 import com.brycewg.asrkb.ui.settings.compose.core.BibiSettingsRoute
 import com.brycewg.asrkb.ui.settings.compose.core.BibiUiMode
 import com.brycewg.asrkb.ui.settings.compose.core.LocalSettingsHighlightTarget
@@ -137,6 +138,15 @@ private fun SettingsRouteContent(
 
         BibiSettingsRoute.UsageStats -> UsageStatsSettingsScreen(
             uiMode = uiState.uiMode,
+            onBack = { onPopRoute() },
+            onOpenAnnualReport = { year ->
+                onPushRoute(BibiSettingsRoute.AnnualReport(year))
+            }
+        )
+
+        is BibiSettingsRoute.AnnualReport -> AnnualReportScreen(
+            uiMode = uiState.uiMode,
+            yearOverride = route.year,
             onBack = { onPopRoute() }
         )
 
@@ -149,7 +159,14 @@ private fun SettingsRouteContent(
         BibiSettingsRoute.Input -> InputSettingsScreen(
             uiMode = uiState.uiMode,
             onBack = { onPopRoute() },
+            onOpenRemoteAsr = { onPushRoute(BibiSettingsRoute.RemoteAsr) },
             actions = actions
+        )
+
+        BibiSettingsRoute.RemoteAsr -> RemoteAsrSettingsScreen(
+            uiMode = uiState.uiMode,
+            onBack = { onPopRoute() },
+            onOpenKeepAliveSettings = { onPushRoute(BibiSettingsRoute.Other) }
         )
 
         BibiSettingsRoute.UiSettings -> UiSettingsScreen(
@@ -225,7 +242,36 @@ private fun SettingsRouteContent(
         BibiSettingsRoute.Asr -> AsrSettingsScreen(
             uiMode = uiState.uiMode,
             onBack = { onPopRoute() },
+            onOpenProviderManager = { onPushRoute(BibiSettingsRoute.AsrProviderManager) },
             actions = actions
+        )
+
+        BibiSettingsRoute.AsrProviderManager -> AsrProviderManagerScreen(
+            uiMode = uiState.uiMode,
+            onBack = { onPopRoute() },
+            onOpenPluginMarket = { onPushRoute(BibiSettingsRoute.AsrPluginMarket) },
+            onOpenPluginEditor = { mode, sourceProviderId ->
+                onPushRoute(
+                    BibiSettingsRoute.AsrPluginEditor(
+                        mode = mode,
+                        sourceProviderId = sourceProviderId?.value,
+                        requestId = System.nanoTime()
+                    )
+                )
+            }
+        )
+
+        is BibiSettingsRoute.AsrPluginEditor -> AsrPluginEditorScreen(
+            uiMode = uiState.uiMode,
+            mode = route.mode,
+            sourceProviderId = route.sourceProviderId,
+            requestId = route.requestId,
+            onBack = { onPopRoute() }
+        )
+
+        BibiSettingsRoute.AsrPluginMarket -> AsrPluginMarketScreen(
+            uiMode = uiState.uiMode,
+            onBack = { onPopRoute() }
         )
 
         BibiSettingsRoute.Search -> SettingsSearchScreen(

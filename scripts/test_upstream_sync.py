@@ -980,7 +980,7 @@ class WorkflowContractTests(unittest.TestCase):
             self.ROOT / ".github/workflows/release-on-version-bump.yml"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            "pattern = rf'(## v?{re.escape(version)}[^\\n]*\\n)(.*?)(?=\\n---|\\n## v|\\Z)'",
+            "pattern = rf'(## v?{re.escape(version)}(?=\\s|$)[^\\n]*\\n)(.*?)(?=\\n---|\\n## |\\Z)'",
             release,
         )
 

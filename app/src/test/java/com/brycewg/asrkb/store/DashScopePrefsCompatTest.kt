@@ -33,129 +33,6 @@ class DashScopePrefsCompatTest {
     }
 
     @Test
-    fun multimodalGenerationEndpointUsesDashScopeRegionBaseUrl() {
-        assertEquals(
-            "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
-            DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("cn")
-        )
-        assertEquals(
-            "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
-            DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("intl")
-        )
-        assertEquals(
-            "https://maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
-            DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("qianwen_cn")
-        )
-        assertEquals(
-            "https://maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation",
-            DashScopePrefsCompat.getDashMultimodalGenerationEndpoint("qianwen_intl")
-        )
-    }
-
-    @Test
-    fun websocketEndpointsCoverBailianQianwenAndCustomSchemes() {
-        assertEquals(
-            "wss://dashscope.aliyuncs.com/api-ws/v1/inference",
-            DashScopePrefsCompat.getDashWebsocketInferenceUrl("cn")
-        )
-        assertEquals(
-            "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime",
-            DashScopePrefsCompat.getDashWebsocketRealtimeUrl("intl")
-        )
-        assertEquals(
-            "wss://maas.qianwenaiapi.com/api-ws/v1/inference",
-            DashScopePrefsCompat.getDashWebsocketInferenceUrl("qianwen_cn")
-        )
-        assertEquals(
-            "wss://maas.qwencloudapi.com/api-ws/v1/realtime",
-            DashScopePrefsCompat.getDashWebsocketRealtimeUrl("qianwen_intl")
-        )
-        assertEquals(
-            "ws://127.0.0.1:8080/api-ws/v1/inference",
-            DashScopePrefsCompat.getDashWebsocketInferenceUrl("custom", "http://127.0.0.1:8080")
-        )
-        assertEquals(
-            "wss://proxy.example.com/api-ws/v1/realtime",
-            DashScopePrefsCompat.getDashWebsocketRealtimeUrl("custom", "https://proxy.example.com/ignored/path?q=1")
-        )
-    }
-
-    @Test
-    fun workspaceIdVisibilityAndNormalization() {
-        assertEquals(false, DashScopePrefsCompat.isWorkspaceIdVisible("qianwen_cn"))
-        assertEquals(false, DashScopePrefsCompat.isWorkspaceIdVisible("qianwen_intl"))
-        assertEquals(true, DashScopePrefsCompat.isWorkspaceIdVisible("cn"))
-        assertEquals(true, DashScopePrefsCompat.isWorkspaceIdVisible("intl"))
-        assertEquals(true, DashScopePrefsCompat.isWorkspaceIdVisible("custom"))
-        assertEquals("sk-test", DashScopePrefsCompat.normalizeDashApiKey("  sk-test\r\n"))
-        assertEquals("ws-123", DashScopePrefsCompat.normalizeDashWorkspaceId("  ws-123\n"))
-    }
-
-    @Test
-    fun qwenAudioModelsReuseGenerationAndRecognitionProtocols() {
-        assertEquals(true, DashScopePrefsCompat.isGenerationAsrModel(Prefs.DASH_MODEL_QWEN_AUDIO_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isGenerationAsrModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_FLASH))
-        assertEquals(
-            true,
-            DashScopePrefsCompat.isRecognitionStreamingModel(Prefs.DASH_MODEL_QWEN_AUDIO_REALTIME)
-        )
-        assertEquals(
-            true,
-            DashScopePrefsCompat.isRecognitionStreamingModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_REALTIME)
-        )
-        assertEquals(true, DashScopePrefsCompat.isStreamingModel(Prefs.DASH_MODEL_QWEN_AUDIO_REALTIME))
-        assertEquals(true, DashScopePrefsCompat.isStreamingModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_REALTIME))
-        assertEquals(
-            true,
-            DashScopePrefsCompat.isSemanticPunctuationSupported(Prefs.DASH_MODEL_QWEN_AUDIO_REALTIME)
-        )
-        assertEquals(
-            true,
-            DashScopePrefsCompat.isSemanticPunctuationSupported(Prefs.DASH_MODEL_QWEN_AUDIO_31_REALTIME)
-        )
-        assertEquals(false, DashScopePrefsCompat.isPromptSupported(Prefs.DASH_MODEL_QWEN_AUDIO_FLASH))
-        assertEquals(false, DashScopePrefsCompat.isPromptSupported(Prefs.DASH_MODEL_QWEN_AUDIO_31_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isLanguageSupported(Prefs.DASH_MODEL_QWEN_AUDIO_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isLanguageSupported(Prefs.DASH_MODEL_QWEN_AUDIO_31_FLASH))
-        assertEquals(
-            Prefs.DASH_MODEL_QWEN_AUDIO_31_FLASH,
-            DashScopePrefsCompat.fileFallbackModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_REALTIME)
-        )
-        assertEquals(true, DashScopePrefsCompat.isQwenAudioModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isQwenAudioModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_REALTIME))
-        assertEquals(true, DashScopePrefsCompat.isKnownAsrModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isKnownAsrModel(Prefs.DASH_MODEL_QWEN_AUDIO_31_REALTIME))
-    }
-
-    @Test
-    fun qwen3FlashModelsUseFileFallbackAndPrompt() {
-        assertEquals(true, DashScopePrefsCompat.isKnownAsrModel(Prefs.DASH_MODEL_QWEN3_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isKnownAsrModel(Prefs.DASH_MODEL_QWEN3_REALTIME))
-        assertEquals(true, DashScopePrefsCompat.isStreamingModel(Prefs.DASH_MODEL_QWEN3_REALTIME))
-        assertEquals(
-            false,
-            DashScopePrefsCompat.isRecognitionStreamingModel(Prefs.DASH_MODEL_QWEN3_REALTIME)
-        )
-        assertEquals(
-            Prefs.DASH_MODEL_QWEN3_FLASH,
-            DashScopePrefsCompat.fileFallbackModel(Prefs.DASH_MODEL_QWEN3_REALTIME)
-        )
-        assertEquals(true, DashScopePrefsCompat.isPromptSupported(Prefs.DASH_MODEL_QWEN3_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isLanguageSupported(Prefs.DASH_MODEL_QWEN3_FLASH))
-    }
-
-    @Test
-    fun qwen38OmniFlashUsesNonStreamingOmniPath() {
-        assertEquals(true, DashScopePrefsCompat.isKnownAsrModel(Prefs.DASH_MODEL_QWEN38_OMNI_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isOmniModel(Prefs.DASH_MODEL_QWEN38_OMNI_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isQwen38OmniFlash(Prefs.DASH_MODEL_QWEN38_OMNI_FLASH))
-        assertEquals(false, DashScopePrefsCompat.isQwen38OmniFlash(Prefs.DASH_MODEL_QWEN35_OMNI_FLASH))
-        assertEquals(false, DashScopePrefsCompat.isStreamingModel(Prefs.DASH_MODEL_QWEN38_OMNI_FLASH))
-        assertEquals(true, DashScopePrefsCompat.isPromptSupported(Prefs.DASH_MODEL_QWEN38_OMNI_FLASH))
-        assertEquals(false, DashScopePrefsCompat.isLanguageSupported(Prefs.DASH_MODEL_QWEN38_OMNI_FLASH))
-    }
-
-    @Test
     fun dashLanguagesKeepAtMostFourDistinctHints() {
         assertEquals(
             listOf("zh", "en", "ja", "de"),
@@ -164,6 +41,40 @@ class DashScopePrefsCompatTest {
         assertEquals(
             "zh,en,ja,de",
             DashScopePrefsCompat.serializeDashLanguages(listOf(" zh ", "en,ja", "zh", "de", "fr"))
+        )
+    }
+
+    @Test
+    fun normalizeDashRegionPreservesQwenRegions() {
+        assertEquals("cn", DashScopePrefsCompat.normalizeDashRegion("cn"))
+        assertEquals("intl", DashScopePrefsCompat.normalizeDashRegion("intl"))
+        assertEquals("qianwen_cn", DashScopePrefsCompat.normalizeDashRegion(" qianwen_cn "))
+        assertEquals("qianwen_intl", DashScopePrefsCompat.normalizeDashRegion("qianwen_intl"))
+        assertEquals("custom", DashScopePrefsCompat.normalizeDashRegion("custom"))
+        assertEquals("cn", DashScopePrefsCompat.normalizeDashRegion("unexpected"))
+    }
+
+    @Test
+    fun dashHttpOriginDefaultsToBailianAndKeepsQwenMaaS() {
+        assertEquals(
+            "https://dashscope.aliyuncs.com/api/v1",
+            DashScopePrefsCompat.getDashHttpBaseUrl("cn")
+        )
+        assertEquals(
+            "https://dashscope-intl.aliyuncs.com/api/v1",
+            DashScopePrefsCompat.getDashHttpBaseUrl("intl")
+        )
+        assertEquals(
+            "https://maas.qianwenaiapi.com/api/v1",
+            DashScopePrefsCompat.getDashHttpBaseUrl("qianwen_cn")
+        )
+        assertEquals(
+            "https://maas.qwencloudapi.com/api/v1",
+            DashScopePrefsCompat.getDashHttpBaseUrl("qianwen_intl")
+        )
+        assertEquals(
+            "http://127.0.0.1:8080/api/v1",
+            DashScopePrefsCompat.getDashHttpBaseUrl("custom", "http://127.0.0.1:8080/path")
         )
     }
 }

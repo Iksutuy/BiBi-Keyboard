@@ -52,13 +52,15 @@ internal fun promptSelectionSessionSlackMs(prefs: Prefs): Long = try {
 internal data class PromptSelectionLabels(
     val systemPrompt: String,
     val candidatesLabel: String,
-    val transcriptLabel: String
+    val transcriptLabel: String,
+    val contextInstruction: String = ""
 ) {
     companion object {
         fun from(prefs: Prefs): PromptSelectionLabels = PromptSelectionLabels(
             systemPrompt = prefs.getLocalizedString(R.string.prompt_selection_system_prompt),
             candidatesLabel = prefs.getLocalizedString(R.string.prompt_selection_candidates_label),
-            transcriptLabel = prefs.getLocalizedString(R.string.prompt_selection_transcript_label)
+            transcriptLabel = prefs.getLocalizedString(R.string.prompt_selection_transcript_label),
+            contextInstruction = prefs.getLocalizedString(R.string.prompt_selection_context_instruction)
         )
     }
 }
@@ -86,7 +88,8 @@ internal object PromptSelector {
     fun buildRequest(
         labels: PromptSelectionLabels,
         candidates: List<PromptSelectionCandidate>,
-        asrText: String
+        asrText: String,
+        inputContext: LlmPostProcessor.InputFieldContext? = null
     ): Pair<String, String> {
         val ids = candidatePromptIds(candidates.size)
         val candidateData = JSONArray().apply {
@@ -99,8 +102,31 @@ internal object PromptSelector {
             .put("candidates", candidateData)
             .put("transcriptLabel", labels.transcriptLabel)
             .put("transcript", asrText)
+            .apply {
+                inputContext?.takeIf { it.hasText() }?.let { context ->
+                    put(
+                        "inputContext",
+                        JSONObject().apply {
+                            if (context.beforeCursor.isNotBlank()) {
+                                put("beforeCursor", context.beforeCursor)
+                            }
+                            if (context.afterCursor.isNotBlank()) {
+                                put("afterCursor", context.afterCursor)
+                            }
+                            if (context.selectedText.isNotBlank()) {
+                                put("selectedText", context.selectedText)
+                            }
+                        }
+                    )
+                }
+            }
             .toString()
-        return labels.systemPrompt to userContent
+        val systemPrompt = if (inputContext?.hasText() == true) {
+            labels.systemPrompt + "\n" + labels.contextInstruction
+        } else {
+            labels.systemPrompt
+        }
+        return systemPrompt to userContent
     }
 
     /**
@@ -134,6 +160,7 @@ internal object PromptSelector {
         asrText: String,
         candidates: List<PromptSelectionCandidate>,
         modelRef: LlmFeatureModelRef,
+        inputContext: LlmPostProcessor.InputFieldContext? = null,
         onRequestStarted: (() -> Unit)? = null,
         onRequestFinished: (() -> Unit)? = null,
         persistRequestMode: Boolean = true
@@ -175,7 +202,8 @@ internal object PromptSelector {
                         prefs = prefs,
                         provider = provider,
                         candidates = candidates,
-                        asrText = asrText
+                        asrText = asrText,
+                        inputContext = inputContext
                     )
                 } finally {
                     onRequestFinished?.invoke()
@@ -196,6 +224,23 @@ internal object PromptSelector {
                         elapsedMs = result.elapsedMs
                     ),
                     candidate = null
+                )
+            }
+            val minConfidence = prefs.jevConfidenceThreshold.toDouble()
+            if (minConfidence > 0.0 &&
+                result.matchProbability != null &&
+                result.matchProbability < minConfidence
+            ) {
+                return PromptSelectionOutcome(
+                    status = PromptSelectionStatus.failure(
+                        reason = PromptSelectionFailReason.LOW_CONFIDENCE,
+                        requestSent = result.requestSent,
+                        vendorId = result.vendorId,
+                        model = result.model,
+                        elapsedMs = result.elapsedMs
+                    ),
+                    candidate = null,
+                    matchProbability = result.matchProbability
                 )
             }
             val status = if (matched.skipsPolish) {
@@ -243,7 +288,7 @@ internal object PromptSelector {
         }
 
         val labels = PromptSelectionLabels.from(prefs)
-        val (systemPrompt, userContent) = buildRequest(labels, candidates, asrText)
+        val (systemPrompt, userContent) = buildRequest(labels, candidates, asrText, inputContext)
 
         val result = try {
             onRequestStarted?.invoke()
@@ -255,7 +300,8 @@ internal object PromptSelector {
                         systemPrompt = systemPrompt,
                         userContent = userContent,
                         totalTimeoutMs = TOTAL_TIMEOUT_MS,
-                        persistRequestMode = persistRequestMode
+                        persistRequestMode = persistRequestMode,
+                        inputContext = inputContext
                     )
                 }
             } finally {

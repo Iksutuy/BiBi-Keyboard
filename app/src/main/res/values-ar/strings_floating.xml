@@ -149,6 +149,8 @@
     <string name="notif_recognition_mic_title">الإدخال الصوتي جاهز</string>
     <string name="notif_recognition_mic_desc">يمكن تشغيل التعرّف الصوتي للوحة المفاتيح الخارجية في الخلفية.</string>
     <string name="notif_floating_recording_desc">التعرّف الصوتي العائم يستمع.</string>
+    <string name="notif_floating_continuous_capture_title">%1$s في وضع الاستعداد للتسجيل المستمر</string>
+    <string name="notif_floating_continuous_capture_desc">تم تفعيل «تسجيل مستمر أثناء الظهور». يتوقف تلقائياً عند إخفاء الكرة العائمة.</string>
 
     <!-- ============================================== -->
     <!-- Floating Settings - Feature Explanations -->

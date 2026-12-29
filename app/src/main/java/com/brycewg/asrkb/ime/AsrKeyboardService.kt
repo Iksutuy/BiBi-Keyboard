@@ -18,7 +18,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import com.brycewg.asrkb.LocaleHelper
 import com.brycewg.asrkb.R
@@ -30,15 +29,23 @@ import com.brycewg.asrkb.asr.ContinuousCaptureOwner
 import com.brycewg.asrkb.asr.LlmPostProcessor
 import com.brycewg.asrkb.asr.LocalModelCheck
 import com.brycewg.asrkb.asr.VoxLock
+import com.brycewg.asrkb.asr.checkAsrProviderAvailability
+import com.brycewg.asrkb.asr.isLocalAsrPreloadEnabled as isLocalAsrPreloadEnabledForProvider
 import com.brycewg.asrkb.asr.isLocalAsrPrepared
 import com.brycewg.asrkb.asr.localModelErrorMessage
-import com.brycewg.asrkb.asr.partitionAsrVendorsByConfigured
 import com.brycewg.asrkb.asr.preloadLocalAsrIfConfigured
+import com.brycewg.asrkb.asr.provider.AsrEntryRoute
+import com.brycewg.asrkb.asr.provider.AsrProviderRegistry
+import com.brycewg.asrkb.asr.provider.isAsrEntryRouteConfigured
+import com.brycewg.asrkb.asr.provider.localProviderIdOrNull
+import com.brycewg.asrkb.asr.provider.resolveAsrEntryRoute
+import com.brycewg.asrkb.asr.provider.resolvePrimaryAsrEntryRoute
+import com.brycewg.asrkb.asr.provider.unavailableReasonOrNull
 import com.brycewg.asrkb.clipboard.ClipboardSyncRuntimeService
+import com.brycewg.asrkb.plugin.local.localSherpaProviderErrorMessage
 import com.brycewg.asrkb.store.Prefs
 import com.brycewg.asrkb.store.debug.DebugLogManager
 import com.brycewg.asrkb.ui.AsrVendorUi
-import com.brycewg.asrkb.ui.BibiViewThemes
 import com.brycewg.asrkb.ui.SettingsHostActivity
 import com.brycewg.asrkb.util.HapticFeedbackHelper
 import kotlinx.coroutines.CoroutineScope
@@ -150,6 +157,8 @@ class AsrKeyboardService :
     private var asrHistoryPanelController: AsrHistoryPanelController? = null
     private var micGestureController: MicGestureController? = null
     private var imeViewVisible: Boolean = false
+    private val imePopupMenuController = ImePopupMenuController()
+    private var autoStartRecordingRunnable: Runnable? = null
 
     private val isAiEditPanelVisible: Boolean
         get() = aiEditPanelController?.isVisible == true
@@ -166,9 +175,6 @@ class AsrKeyboardService :
     // 本地模型首次出现预热仅触发一次
     private var localPreloadTriggered: Boolean = false
     private var suppressReturnPrevImeOnHideOnce: Boolean = false
-
-    // 记录最近一次在 IME 内弹出菜单的时间，用于限制“防误收起”逻辑的作用窗口
-    private var lastPopupMenuShownAt: Long = 0L
 
     // ========== 生命周期 ==========
 
@@ -241,6 +247,8 @@ class AsrKeyboardService :
     }
 
     override fun onDestroy() {
+        cancelPendingAutoStartRecording()
+        imePopupMenuController.dismiss()
         ClipboardSyncRuntimeService.setUiListener(null)
         super.onDestroy()
         ContinuousCaptureCoordinator.release(ContinuousCaptureOwner.Ime)
@@ -387,21 +395,42 @@ class AsrKeyboardService :
         actionHandler.restorePendingCopyResultIfAny()
 
         // 自动启动录音（如果开启了设置）
+        cancelPendingAutoStartRecording()
         if (prefs.autoStartRecordingOnShow) {
             // 与手动开始保持一致的就绪性校验，避免在缺少 Key/模型时进入 Listening 状态
-            if (!checkAsrReady()) {
-                // refreshPermissionUi() 已在校验中处理，这里直接返回
-            } else {
+            if (actionHandler.getCurrentState() is KeyboardState.Idle &&
+                !asrManager.isRunning() &&
+                checkAsrReady()
+            ) {
                 // 延迟一小段时间再启动，确保键盘 UI 已完全显示
-                rootView?.postDelayed({
-                    // 再次确认仍然就绪（期间用户可能改了设置/权限）
-                    if (!checkAsrReady()) return@postDelayed
-                    if (asrManager.isRunning()) return@postDelayed
-                    if (actionHandler.getCurrentState() !is KeyboardState.Idle) return@postDelayed
-                    actionHandler.startAutoRecording()
-                }, 100)
+                val anchorView = rootView
+                if (anchorView != null) {
+                    val runnable = Runnable {
+                        if (rootView !== anchorView) return@Runnable
+                        if (!imeViewVisible || !isInputViewShown || currentInputEditorInfo == null) {
+                            return@Runnable
+                        }
+                        // 再次确认仍然空闲且就绪（期间用户可能改了设置/权限）
+                        if (actionHandler.getCurrentState() !is KeyboardState.Idle ||
+                            asrManager.isRunning()
+                        ) {
+                            return@Runnable
+                        }
+                        if (!checkAsrReady()) return@Runnable
+                        actionHandler.startAutoRecording()
+                    }
+                    autoStartRecordingRunnable = runnable
+                    anchorView.postDelayed(runnable, 100)
+                }
             }
         }
+    }
+
+    private fun cancelPendingAutoStartRecording() {
+        autoStartRecordingRunnable?.let { runnable ->
+            rootView?.removeCallbacks(runnable)
+        }
+        autoStartRecordingRunnable = null
     }
 
     override fun onUpdateSelection(
@@ -430,6 +459,8 @@ class AsrKeyboardService :
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        cancelPendingAutoStartRecording()
+        imePopupMenuController.dismiss()
         imeViewVisible = false
         layoutController?.onInputViewFinished()
         stopImeRecordingIfRunning()
@@ -498,6 +529,8 @@ class AsrKeyboardService :
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        cancelPendingAutoStartRecording()
+        imePopupMenuController.dismiss()
         inputHelper.diagHostPkg = attribute?.packageName.orEmpty()
         val ic = currentInputConnection
         // 同一输入框被宿主重启时保留预览归属，避免按已含 composing 的光标文本重采锚点。
@@ -613,7 +646,7 @@ class AsrKeyboardService :
             backspaceGestureHandler = backspaceGestureHandler,
             performKeyHaptic = ::performKeyHaptic,
             showAiEditHint = { message -> uiRenderer?.showAiEditFunctionHint(message) ?: Unit },
-            showPopupMenuKeepingIme = ::showPopupMenuKeepingIme,
+            showImePopupMenu = imePopupMenuController::show,
             inputConnectionProvider = { currentInputConnection },
             onRequestShowNumpad = { returnToAiPanel -> showNumpadPanel(returnToAiPanel) }
         )
@@ -636,7 +669,7 @@ class AsrKeyboardService :
             themeStyler = themeStyler,
             performKeyHaptic = ::performKeyHaptic,
             inputConnectionProvider = { currentInputConnection },
-            showPopupMenuKeepingIme = ::showPopupMenuKeepingIme,
+            showImePopupMenu = imePopupMenuController::show,
             onOpenFile = coordinator::openFile,
             onDownloadFile = coordinator::downloadClipboardFile
         )
@@ -825,47 +858,38 @@ class AsrKeyboardService :
         refs?.groupMicStatus?.visibility = View.VISIBLE
     }
 
-    /**
-     * 在 IME 窗口内展示 PopupMenu，并在异常情况下尝试保持键盘不被收起。
-     *
-     * 部分机型上，在输入法窗口里弹出菜单偶现触发系统收起软键盘；
-     * 这里在菜单消失时检测输入视图是否已被隐藏，如已隐藏则请求重新显示。
-     */
-    private fun showPopupMenuKeepingIme(popup: PopupMenu) {
-        popup.setOnDismissListener { restoreImeAfterPopup() }
-        lastPopupMenuShownAt = System.currentTimeMillis()
-        popup.show()
-    }
-
-    private fun restoreImeAfterPopup() {
-        // 仅在弹出后短时间内发生收起时尝试恢复，避免干扰用户主动收起键盘
-        val now = System.currentTimeMillis()
-        if (now - lastPopupMenuShownAt > 2000L) return
-        if (!isInputViewShown && currentInputEditorInfo != null) {
-            try {
-                requestShowSelf(0)
-            } catch (t: Throwable) {
-                android.util.Log.w(
-                    "AsrKeyboardService",
-                    "Failed to re-show IME after popup dismiss",
-                    t
-                )
-            }
-        }
-    }
-
     internal fun checkAsrReady(): Boolean {
         if (!hasRecordAudioPermission()) {
             refreshPermissionUi()
             DebugLogManager.log("ime", "asr_not_ready", mapOf("reason" to "perm"))
             return false
         }
-        if (!prefs.hasAsrKeys()) {
+        val route = resolvePrimaryAsrEntryRoute(prefs)
+        if (!isAsrEntryRouteConfigured(this, prefs, route)) {
             refreshPermissionUi()
-            DebugLogManager.log("ime", "asr_not_ready", mapOf("reason" to "keys"))
+            if (route is AsrEntryRoute.Legacy) {
+                DebugLogManager.log(
+                    "ime",
+                    "asr_not_ready",
+                    mapOf("reason" to "keys", "providerId" to route.providerId.value)
+                )
+            } else {
+                DebugLogManager.log("ime", "asr_not_ready", mapOf("reason" to "provider_unavailable"))
+                DebugLogManager.logBase(
+                    context = this,
+                    category = "asr",
+                    event = "ime_provider_unavailable",
+                    data = mapOf(
+                        "providerId" to route.providerId.value,
+                        "stage" to "asr_ready",
+                        "reason" to (route.unavailableReasonOrNull()?.name?.lowercase() ?: "unavailable")
+                    )
+                )
+            }
             return false
         }
-        val localEntry = AsrLocalModelCatalog.entryFor(prefs.asrVendor)
+        val legacyVendor = (route as? AsrEntryRoute.Legacy)?.vendor
+        val localEntry = legacyVendor?.let { AsrLocalModelCatalog.entryFor(it) }
         if (localEntry != null && !localEntry.lifecycle.isPrepared()) {
             val check = AsrLocalModelCatalog.modelStatus(this, prefs, localEntry.vendor)
                 ?: return false
@@ -878,22 +902,40 @@ class AsrKeyboardService :
                 )
                 return false
             }
+        } else if (route is AsrEntryRoute.JsProvider) {
+            val localProviderId = route.localProviderIdOrNull()
+            if (localProviderId != null) {
+                val lifecycle = AsrLocalVendorLifecycles.lifecycleFor(localProviderId)
+                if (lifecycle?.isPrepared() != true) {
+                    val message = localSherpaProviderErrorMessage(this, localProviderId)
+                    if (message != null) {
+                        uiRenderer?.clearStatusTextStyle()
+                        viewRefs?.txtStatusText?.text = message
+                        return false
+                    }
+                }
+            }
         }
-        // 确保引擎匹配当前模式
-        asrManager.ensureEngineMatchesMode()
         return true
     }
 
     private fun refreshPermissionUi() {
         uiRenderer?.clearStatusTextStyle()
         val granted = hasRecordAudioPermission()
-        val hasKeys = prefs.hasAsrKeys()
+        val route = resolvePrimaryAsrEntryRoute(prefs)
+        val hasKeys = isAsrEntryRouteConfigured(this, prefs, route)
         if (!granted) {
             viewRefs?.btnMic?.isEnabled = false
             viewRefs?.txtStatusText?.text = getString(R.string.hint_need_permission)
         } else if (!hasKeys) {
             viewRefs?.btnMic?.isEnabled = false
-            viewRefs?.txtStatusText?.text = getString(R.string.hint_need_keys)
+            viewRefs?.txtStatusText?.text = getString(
+                if (route is AsrEntryRoute.Legacy) {
+                    R.string.hint_need_keys
+                } else {
+                    R.string.asr_provider_unavailable_message
+                }
+            )
         } else {
             viewRefs?.btnMic?.isEnabled = true
             viewRefs?.txtStatusText?.text = getString(R.string.status_idle)
@@ -1082,22 +1124,33 @@ class AsrKeyboardService :
     }
 
     private fun showVendorPicker(anchor: View) {
-        val vendors = partitionAsrVendorsByConfigured(this, prefs, AsrVendorUi.ordered()).configured
-        if (vendors.isEmpty()) return
+        val hiddenProviderIds = prefs.hiddenProviderIds()
+        val currentProviderId = AsrProviderRegistry.providerIdForLegacyId(prefs.primaryProviderId.value)
+            ?: prefs.primaryProviderId
+        val providers = AsrProviderRegistry.all
+            .filter { provider ->
+                val descriptor = provider.descriptor
+                descriptor.id !in hiddenProviderIds &&
+                    resolveAsrEntryRoute(prefs, descriptor.id) !is AsrEntryRoute.Unavailable &&
+                    checkAsrProviderAvailability(provider, this).isUsable
+            }
+            .map { it.descriptor }
+        if (providers.isEmpty()) return
         showKeyboardPicker(
             anchor,
-            vendors.map { AsrVendorUi.name(this, it) },
-            vendors.indexOf(prefs.asrVendor)
+            providers.map { descriptor -> AsrVendorUi.providerName(this, descriptor) },
+            providers.indexOfFirst { it.id == currentProviderId }
         ) { index ->
-            val vendor = vendors[index]
-            if (vendor != prefs.asrVendor) {
-                val old = prefs.asrVendor
-                prefs.asrVendor = vendor
+            val provider = providers[index]
+            val providerId = provider.id
+            val oldProviderId = prefs.primaryProviderId
+            if (providerId != oldProviderId) {
+                prefs.primaryProviderId = providerId
 
                 // 离开本地引擎时卸载缓存识别器，释放内存
                 try {
-                    if (AsrLocalVendorLifecycles.isLocalVendor(old)) {
-                        AsrLocalVendorLifecycles.unload(old)
+                    if (AsrLocalVendorLifecycles.isLocalProvider(oldProviderId)) {
+                        AsrLocalVendorLifecycles.unload(oldProviderId)
                     }
                 } catch (t: Throwable) {
                     android.util.Log.e("AsrKeyboardService", "Failed to unload local recognizer", t)
@@ -1110,10 +1163,10 @@ class AsrKeyboardService :
 
                 // 切换到本地引擎且启用预加载时，尝试预加载
                 try {
-                    if (AsrLocalVendorLifecycles.isLocalVendor(vendor) &&
-                        isLocalAsrPreloadEnabled(vendor, prefs.localAsrPreloadFlags())
+                    if (AsrLocalVendorLifecycles.isLocalProvider(providerId) &&
+                        isLocalAsrPreloadEnabledForProvider(this, prefs, providerId)
                     ) {
-                        preloadLocalAsrIfConfigured(this, prefs)
+                        preloadLocalAsrIfConfigured(this, prefs, providerId = providerId)
                     }
                 } catch (t: Throwable) {
                     android.util.Log.e(
@@ -1126,14 +1179,14 @@ class AsrKeyboardService :
                 // 状态栏提示
                 uiRenderer?.clearStatusTextStyle()
                 val name = try {
-                    AsrVendorUi.name(this, vendor)
+                    AsrVendorUi.providerName(this, provider)
                 } catch (t: Throwable) {
                     android.util.Log.w(
                         "AsrKeyboardService",
-                        "Failed to resolve AsrVendorUi name: $vendor",
+                        "Failed to resolve provider name: ${provider.id.value}",
                         t
                     )
-                    vendor.name
+                    provider.id.value
                 }
                 viewRefs?.txtStatusText?.text = getString(R.string.switched_preset, name)
             }
@@ -1146,31 +1199,22 @@ class AsrKeyboardService :
         selectedIndex: Int,
         onSelect: (Int) -> Unit
     ) {
-        val theme = BibiViewThemes.resolve(anchor.context, prefs)
-        if (theme.isMiuix) {
-            lastPopupMenuShownAt = System.currentTimeMillis()
-            showMiuixKeyboardPicker(anchor, theme, titles, selectedIndex, ::restoreImeAfterPopup, onSelect)
-            return
-        }
-
-        val popup = PopupMenu(anchor.context, anchor)
-        titles.forEachIndexed { index, title ->
-            popup.menu.add(0, index, index, title)
-        }
-        popup.menu.setGroupCheckable(0, true, true)
-        if (selectedIndex >= 0) popup.menu.getItem(selectedIndex).isChecked = true
-        popup.setOnMenuItemClickListener { item ->
-            onSelect(item.itemId)
-            true
-        }
-        showPopupMenuKeepingIme(popup)
+        imePopupMenuController.show(
+            anchor,
+            titles.mapIndexed { index, title ->
+                ImePopupMenuItem(title = title, checked = index == selectedIndex) {
+                    onSelect(index)
+                }
+            }
+        )
     }
 
     private fun tryPreloadLocalModel() {
         if (localPreloadTriggered) return
         val p = prefs
-        if (!isLocalAsrPreloadEnabled(p.asrVendor, p.localAsrPreloadFlags())) return
-        if (isLocalAsrPrepared(p)) {
+        val providerId = p.primaryProviderId
+        if (!isLocalAsrPreloadEnabledForProvider(this, p, providerId)) return
+        if (isLocalAsrPrepared(p, providerId)) {
             localPreloadTriggered = true
             return
         }
@@ -1188,6 +1232,7 @@ class AsrKeyboardService :
                 this@AsrKeyboardService,
                 p,
                 onLoadStart = null,
+                providerId = providerId,
                 onLoadDone = {
                     val dt = (android.os.SystemClock.uptimeMillis() - t0).coerceAtLeast(0)
                     rootView?.post {
@@ -1216,14 +1261,4 @@ class AsrKeyboardService :
         val w = window?.window ?: return
         themeStyler.syncSystemBarsToKeyboardBackground(w, anchorView, anchorView?.context ?: this)
     }
-
-    private fun Prefs.localAsrPreloadFlags(): LocalAsrPreloadFlags = LocalAsrPreloadFlags(
-        senseVoice = svPreloadEnabled,
-        funAsrNano = fnPreloadEnabled,
-        qwen3Asr = qwPreloadEnabled,
-        parakeet = pkPreloadEnabled,
-        gigaAm = gigaAmPreloadEnabled,
-        fireRedAsr = frPreloadEnabled,
-        xAsr = xAsrPreloadEnabled
-    )
 }
