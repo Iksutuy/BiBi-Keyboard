@@ -76,7 +76,7 @@
 
 ### 2.0 v5 插件架构补充（2026-12-29）
 
-- `dashscope.bibi-asr.js`、`manifest-lock.json`、`LegacyPrefsKeys.kt`、`LegacyProviderConfigFields.kt` 属于 fork 已定制文件：上游后续改动内置插件/迁移字段时会与 fork 冲突（自动同步会按阻塞 issue 处理）。重新同步时按本文件第 1 节 DashScope 迁移说明重放改动，并同步更新 `manifest-lock.json` 的 `sha256`、区域选项/workspace 字段与域名白名单。
+- `dashscope.bibi-asr.js`、`manifest-lock.json`、`LegacyPrefsKeys.kt`、`LegacyProviderConfigFields.kt` 属于 fork 已定制文件：上游后续改动内置插件/迁移字段时会与 fork 冲突（自动同步会按阻塞 issue 处理）。重新同步时按本文件第 1 节 DashScope 迁移说明重放改动，并同步更新脚本内嵌 `manifest` 与 `manifest-lock.json` 的 `sha256`、区域选项/workspace 字段与域名白名单。
 - `scripts/test_dashscope_plugin_contract.py` 是 fork 插件补丁的静态合同测试；运行 `python3 -m unittest scripts/test_upstream_sync.py scripts/test_dashscope_plugin_contract.py`。
 - 上游 v5 release workflow 会自动识别 `versionName` 预发布后缀（如 `-beta`）并跳过 `version.json` 更新；fork 当前 `5.0.0-beta.1-sui.1` 会发布为 Pre-release。
 

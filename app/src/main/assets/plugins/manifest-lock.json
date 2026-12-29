@@ -268,10 +268,10 @@
       "manifest": {
         "allowUserConfiguredEndpointHost": true,
         "allowedDomains": [
-          "maas.qianwenaiapi.com",
-          "maas.qwencloudapi.com",
           "dashscope.aliyuncs.com",
-          "dashscope-intl.aliyuncs.com"
+          "dashscope-intl.aliyuncs.com",
+          "maas.qianwenaiapi.com",
+          "maas.qwencloudapi.com"
         ],
         "batchAudioFormat": "wav_16k_mono",
         "capabilities": [
@@ -779,7 +779,13 @@
               "ja": "Bailian/カスタムエンドポイントでは X-DashScope-WorkSpace として送信され、Qwen MaaS では無視されます。",
               "ar": "يُرسل كـ X-DashScope-WorkSpace على نقاط نهاية Bailian/المخصصة؛ يُتجاهل في Qwen MaaS."
             },
-            "placeholder": "workspace-xxxx",
+            "placeholder": {
+              "default": "workspace-xxxx",
+              "zh-CN": "workspace-xxxx",
+              "zh-TW": "workspace-xxxx",
+              "ja": "workspace-xxxx",
+              "ar": "workspace-xxxx"
+            },
             "role": "runtime_option",
             "defaultValue": "",
             "visibleWhen": {
@@ -846,8 +852,8 @@
             "apiKey",
             "region",
             "customEndpoint",
-            "model",
-            "workspaceId"
+            "workspaceId",
+            "model"
           ]
         },
         "id": "dashscope",

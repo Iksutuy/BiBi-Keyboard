@@ -86,7 +86,7 @@ Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v5.0.0-beta.1-su
 ### 4.4 DashScope 插件补丁（v5 起）
 - v5 上游已删除旧 DashScope Kotlin 引擎、`AsrDashScopeConfig`/`AsrOnlineSettingsFields` 与对应设置路由；不要再从旧版本恢复这些文件，统一修改内置插件。
 - 内置脚本 `dashscope.bibi-asr.js` 中 `cn`/`intl` 默认指向阿里云百炼（`dashscope.aliyuncs.com` / `dashscope-intl.aliyuncs.com`），`qianwen_cn`/`qianwen_intl` 指向千问 MaaS；`buildAuthHeaders` 在百炼/自定义端点附带 `X-DashScope-WorkSpace`。
-- 修改脚本后必须同步更新 `manifest-lock.json` 的 `sha256`（并用 Python contract test 验证），以及 `workspaceId` 字段/域名白名单/`hotwordSync.scopeConfigKeys`。
+- 修改脚本后必须同步更新脚本内嵌 `manifest` 与 `manifest-lock.json` 的 `sha256`（并用 Python contract test 验证），以及 `workspaceId` 字段/域名白名单/`hotwordSync.scopeConfigKeys`；两处 manifest 需保持一致。
 - 旧用户配置迁移：`LegacyPrefsKeys.KEY_DASH_WORKSPACE_ID` + `LegacyProviderConfigFields.DashScope.WORKSPACE_ID`；`DashScopePrefsCompat.normalizeDashRegion` 必须保留 `qianwen_cn`/`qianwen_intl`。
 
 ## 5. 功能与历史（PR 级别）
