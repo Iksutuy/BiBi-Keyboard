@@ -1,0 +1,477 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    # Daily at 03:00 UTC (11:00 Asia/Shanghai).
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Prepare and validate metadata locally without building, pushing, creating a PR, merging, releasing, or opening an issue"
+        type: boolean
+        default: false
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REPO: BryceWG/BiBi-Keyboard
+  FORK_REPO: Iksutuy/BiBi-Keyboard
+
+jobs:
+  prepare:
+    name: Prepare upstream sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      sync_needed: ${{ steps.detect.outputs.sync_needed }}
+      tag: ${{ steps.detect.outputs.tag }}
+      upstream_version: ${{ steps.detect.outputs.upstream_version }}
+      upstream_url: ${{ steps.detect.outputs.upstream_url }}
+      upstream_sha: ${{ steps.detect.outputs.upstream_sha }}
+      new_version_name: ${{ steps.detect.outputs.new_version_name }}
+      new_version_code: ${{ steps.detect.outputs.new_version_code }}
+      branch: ${{ steps.prepare.outputs.branch }}
+      pr_url: ${{ steps.publish.outputs.pr_url }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Detect latest upstream release
+        id: detect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Copy the trusted helper out of the repository before merging upstream
+          # changes, then run it in isolated mode so merged scripts cannot shadow
+          # Python standard-library imports.
+          git show HEAD:scripts/upstream_sync.py > /tmp/upstream_sync.py
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || true
+          git fetch --tags --force upstream
+          gh api "repos/${UPSTREAM_REPO}/releases?per_page=100" > /tmp/releases.json
+          TAG="$(python3 -I -P /tmp/upstream_sync.py latest-release --releases /tmp/releases.json)"
+          UPSTREAM_VERSION="${TAG#v}"
+          UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}/releases/tag/${TAG}"
+          UPSTREAM_SHA="$(git rev-parse "${TAG}^{commit}")"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "upstream_version=${UPSTREAM_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "upstream_url=${UPSTREAM_URL}" >> "$GITHUB_OUTPUT"
+          echo "upstream_sha=${UPSTREAM_SHA}" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$TAG" HEAD; then
+            echo "sync_needed=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream release ${TAG} is already merged into main; nothing to do."
+            exit 0
+          fi
+          if [ "${DRY_RUN}" != "true" ]; then
+            ISSUE_TITLE="[upstream-sync] ${TAG} blocked"
+            EXISTING_ISSUE="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              echo "sync_needed=false" >> "$GITHUB_OUTPUT"
+              echo "Open upstream-sync issue #${EXISTING_ISSUE} already tracks ${TAG}; skipping. Close that issue to retry."
+              exit 0
+            fi
+          fi
+          echo "sync_needed=true" >> "$GITHUB_OUTPUT"
+          echo "Sync needed for upstream release ${TAG}"
+          git show "${TAG}:app/build.gradle.kts" > /tmp/upstream-build.gradle.kts
+          python3 -I -P /tmp/upstream_sync.py next-version \
+            --current-build app/build.gradle.kts \
+            --upstream-build /tmp/upstream-build.gradle.kts \
+            --upstream-version "$UPSTREAM_VERSION" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Merge upstream release and prepare release files
+        id: prepare
+        if: steps.detect.outputs.sync_needed == 'true'
+        env:
+          TAG: ${{ steps.detect.outputs.tag }}
+          UPSTREAM_VERSION: ${{ steps.detect.outputs.upstream_version }}
+          UPSTREAM_URL: ${{ steps.detect.outputs.upstream_url }}
+          UPSTREAM_SHA: ${{ steps.detect.outputs.upstream_sha }}
+          NEW_VERSION: ${{ steps.detect.outputs.new_version_name }}
+          NEW_CODE: ${{ steps.detect.outputs.new_version_code }}
+        run: |
+          set -euo pipefail
+          TAG_SAFE="$(printf '%s' "${TAG#v}" | tr -c 'A-Za-z0-9._-' '-')"
+          BRANCH="chore/sync-upstream-${TAG_SAFE}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          git switch -c "$BRANCH"
+
+          set +e
+          git merge --no-commit --no-ff "$TAG" > /tmp/merge.log 2>&1
+          MERGE_RC=$?
+          set -e
+          cat /tmp/merge.log
+          git diff --name-only --diff-filter=U > /tmp/conflicts.txt || true
+
+          if [ "$MERGE_RC" -ne 0 ]; then
+            echo "Merge conflicts detected:"
+            cat /tmp/conflicts.txt
+            set +e
+            python3 -I -P /tmp/upstream_sync.py resolve-conflicts \
+              --repo . \
+              --upstream-tag "$TAG" \
+              --upstream-version "$UPSTREAM_VERSION" > /tmp/resolve.log 2>&1
+            RESOLVE_RC=$?
+            set -e
+            cat /tmp/resolve.log
+            if [ "$RESOLVE_RC" -ne 0 ]; then
+              echo "Conflicts require manual resolution; stopping before PR/merge/release."
+              exit 1
+            fi
+          fi
+
+          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+            echo "Unresolved conflicts remain:"
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+          if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            echo "Expected an in-progress merge after merging ${TAG}." >&2
+            exit 1
+          fi
+
+          git commit -m "chore(sync): merge upstream ${TAG}" \
+            -m "Sync ${UPSTREAM_URL} into the fork."
+
+          python3 -I -P /tmp/upstream_sync.py prepare-release \
+            --repo . \
+            --new-version "$NEW_VERSION" \
+            --new-code "$NEW_CODE" \
+            --upstream-version "$UPSTREAM_VERSION" \
+            --upstream-tag "$TAG" \
+            --upstream-sha "$UPSTREAM_SHA" \
+            --upstream-url "$UPSTREAM_URL"
+
+          git add app/build.gradle.kts CHANGELOG.md CHANGELOG_EN.md README*.md
+          git commit -m "chore(release): prepare v${NEW_VERSION}" \
+            -m "Advance versionName/versionCode and generate changelog/README entries from upstream ${TAG}."
+          echo "Prepared branch ${BRANCH} at $(git rev-parse HEAD)"
+          rm -f /tmp/conflicts.txt /tmp/resolve.log
+
+      - name: Publish branch and create sync pull request
+        id: publish
+        if: success() && steps.detect.outputs.sync_needed == 'true' && github.event.inputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.detect.outputs.tag }}
+          UPSTREAM_URL: ${{ steps.detect.outputs.upstream_url }}
+          NEW_VERSION: ${{ steps.detect.outputs.new_version_name }}
+          NEW_CODE: ${{ steps.detect.outputs.new_version_code }}
+          BRANCH: ${{ steps.prepare.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${FORK_REPO}.git"
+          git push -u origin "$BRANCH"
+          BODY=/tmp/pr-body.md
+          cat > "$BODY" <<EOF
+          Auto-synced from upstream ${TAG}: ${UPSTREAM_URL}
+
+          - Target version: ${NEW_VERSION} (versionCode ${NEW_CODE})
+          - Metadata conflicts were resolved automatically; unsupported conflicts stop the workflow and open an issue.
+          - Helper tests and build verification run in a separate read-only verify job; this PR is merged only after that job succeeds.
+          - After merge, this workflow dispatches the release workflow for main.
+          EOF
+          PR_URL="$(gh pr create --repo "$FORK_REPO" --base main --head "$BRANCH" --title "chore(sync): upstream ${TAG}" --body-file "$BODY")"
+          echo "pr_url=${PR_URL}" >> "$GITHUB_OUTPUT"
+          echo "Created PR: ${PR_URL}"
+
+      - name: Dry-run summary
+        if: success() && steps.detect.outputs.sync_needed == 'true' && github.event.inputs.dry_run == 'true'
+        env:
+          TAG: ${{ steps.detect.outputs.tag }}
+          NEW_VERSION: ${{ steps.detect.outputs.new_version_name }}
+          NEW_CODE: ${{ steps.detect.outputs.new_version_code }}
+        run: |
+          echo "Dry run prepared upstream ${TAG} as v${NEW_VERSION} (versionCode ${NEW_CODE}); build verification, PR, merge, release, and issue reporting were skipped."
+
+      - name: Report prepare failure
+        if: failure() && github.event.inputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.detect.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TAG}" ]; then
+            ISSUE_TITLE="[upstream-sync] ${TAG} blocked"
+          else
+            ISSUE_TITLE="[upstream-sync] workflow failed"
+          fi
+          BODY=/tmp/sync-issue.md
+          {
+            echo "自动同步上游的准备阶段失败，工作流已停止；没有合并、没有发版。"
+            echo
+            echo "- 上游 Release: ${TAG:-unknown}"
+            echo "- 工作流运行: ${RUN_URL}"
+            echo "- 触发时间: $(date -u +%FT%TZ)"
+            echo
+            if [ -s /tmp/conflicts.txt ]; then
+              echo "### 冲突文件"
+              echo '```'
+              cat /tmp/conflicts.txt
+              echo '```'
+              echo
+            fi
+            if [ -s /tmp/resolve.log ]; then
+              echo "### 冲突自动处理结果"
+              echo '```'
+              tail -80 /tmp/resolve.log
+              echo '```'
+              echo
+            fi
+            echo "处理冲突或瞬时失败后，请关闭该 issue 并重新触发 workflow。"
+          } > "$BODY"
+          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$FORK_REPO" --body-file "$BODY"
+          else
+            gh issue create --repo "$FORK_REPO" --title "$ISSUE_TITLE" --body-file "$BODY"
+          fi
+
+  verify:
+    name: Build verification
+    needs: prepare
+    if: needs.prepare.outputs.sync_needed == 'true' && needs.prepare.outputs.branch != '' && github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout prepared branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.branch }}
+          persist-credentials: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run upstream sync helper tests
+        run: python3 -m unittest discover -s scripts -p "test_upstream_sync.py" -v
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Build verification
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew || true
+          ./gradlew --no-daemon :app:compileDebugKotlin :app:ktlintMainSourceSetCheck
+
+  finalize:
+    name: Merge and trigger release
+    needs: [prepare, verify]
+    if: success() && needs.prepare.outputs.sync_needed == 'true' && github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      issues: write
+    steps:
+      - name: Merge pull request
+        id: merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ needs.prepare.outputs.pr_url }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          PR_NUMBER="${PR_URL##*/}"
+          if [ -z "$PR_NUMBER" ]; then
+            echo "Missing PR URL from prepare job." >&2
+            exit 1
+          fi
+          MERGEABLE=""
+          for i in $(seq 1 24); do
+            MERGEABLE="$(gh pr view "$PR_NUMBER" --repo "$FORK_REPO" --json mergeable --jq '.mergeable')"
+            if [ "$MERGEABLE" = "MERGEABLE" ]; then
+              break
+            fi
+            sleep 5
+          done
+          if [ "$MERGEABLE" != "MERGEABLE" ]; then
+            echo "PR ${PR_NUMBER} is not mergeable (${MERGEABLE})." >&2
+            exit 1
+          fi
+          gh pr merge "$PR_NUMBER" --repo "$FORK_REPO" --merge \
+            --subject "chore(sync): merge upstream ${TAG} (#${PR_NUMBER})" \
+            --body "Auto-synced from upstream ${TAG}."
+          STATE="$(gh pr view "$PR_NUMBER" --repo "$FORK_REPO" --json state --jq '.state')"
+          if [ "$STATE" != "MERGED" ]; then
+            echo "PR ${PR_NUMBER} is not merged (state=${STATE})." >&2
+            exit 1
+          fi
+          MERGE_SHA="$(gh pr view "$PR_NUMBER" --repo "$FORK_REPO" --json mergeCommit --jq '.mergeCommit.oid')"
+          if [ -z "$MERGE_SHA" ] || [ "$MERGE_SHA" = "null" ]; then
+            echo "Missing merge commit SHA for PR ${PR_NUMBER}." >&2
+            exit 1
+          fi
+          echo "merge_sha=${MERGE_SHA}" >> "$GITHUB_OUTPUT"
+          MAIN_SHA=""
+          for i in $(seq 1 24); do
+            MAIN_SHA="$(gh api "repos/${FORK_REPO}/git/ref/heads/main" --jq '.object.sha')"
+            if [ "$MAIN_SHA" = "$MERGE_SHA" ]; then
+              break
+            fi
+            sleep 5
+          done
+          if [ "$MAIN_SHA" != "$MERGE_SHA" ]; then
+            echo "main ref is ${MAIN_SHA}, expected ${MERGE_SHA}." >&2
+            exit 1
+          fi
+          echo "Merged PR ${PR_NUMBER} into main at ${MERGE_SHA}."
+
+      - name: Dispatch release workflow
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MERGE_SHA: ${{ steps.merge.outputs.merge_sha }}
+        run: |
+          set -euo pipefail
+          DISPATCH_OK=false
+          for attempt in 1 2 3; do
+            if gh workflow run release-on-version-bump.yml --repo "$FORK_REPO" --ref main -f force_release=true; then
+              DISPATCH_OK=true
+              break
+            fi
+            echo "Release workflow dispatch attempt ${attempt} failed." >&2
+            sleep 5
+          done
+          if [ "$DISPATCH_OK" != "true" ]; then
+            echo "Release workflow dispatch failed." >&2
+            exit 1
+          fi
+          RUN_ID=""
+          for i in $(seq 1 24); do
+            set +e
+            RUN_ID="$(gh run list --repo "$FORK_REPO" --workflow release-on-version-bump.yml --branch main --event workflow_dispatch --limit 20 --json databaseId,headSha --jq "first(.[] | select(.headSha == \"${MERGE_SHA}\") | .databaseId) // empty" 2>/dev/null)"
+            RC=$?
+            set -e
+            if [ "$RC" -eq 0 ] && [ -n "$RUN_ID" ]; then
+              break
+            fi
+            sleep 5
+          done
+          if [ -z "$RUN_ID" ]; then
+            echo "Release workflow run was not confirmed for main ${MERGE_SHA}." >&2
+            exit 1
+          fi
+          echo "Dispatched release workflow run ${RUN_ID} for main ${MERGE_SHA}."
+
+      - name: Delete merged sync branch
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+        run: |
+          gh api -X DELETE "repos/${FORK_REPO}/git/refs/heads/${BRANCH}" >/dev/null 2>&1 || true
+
+      - name: Report finalize failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          UPSTREAM_URL: ${{ needs.prepare.outputs.upstream_url }}
+          PR_URL: ${{ needs.prepare.outputs.pr_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ISSUE_TITLE="[upstream-sync] ${TAG} blocked"
+          BODY=/tmp/sync-issue.md
+          {
+            echo "自动同步上游 ${TAG} 在合并/触发发布阶段失败。准备与构建已完成，PR 可能已合并但 Release 未触发；请检查运行日志。"
+            echo
+            echo "- 上游 Release: ${UPSTREAM_URL}"
+            echo "- 同步 PR: ${PR_URL}"
+            echo "- 工作流运行: ${RUN_URL}"
+            echo "- 触发时间: $(date -u +%FT%TZ)"
+            echo
+            echo "若 PR 已合并，请关闭该 issue 后在 main 上手动触发 release-on-version-bump.yml（force_release=true）。"
+          } > "$BODY"
+          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$FORK_REPO" --body-file "$BODY"
+          else
+            gh issue create --repo "$FORK_REPO" --title "$ISSUE_TITLE" --body-file "$BODY"
+          fi
+
+  report-verify-failure:
+    name: Report build verification failure
+    needs: [prepare, verify]
+    if: failure() && needs.prepare.result == 'success' && needs.verify.result == 'failure' && github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Report build verification failure
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          UPSTREAM_URL: ${{ needs.prepare.outputs.upstream_url }}
+          PR_URL: ${{ needs.prepare.outputs.pr_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ISSUE_TITLE="[upstream-sync] ${TAG} blocked"
+          BODY=/tmp/sync-issue.md
+          {
+            echo "自动同步上游 ${TAG} 的构建校验失败，尚未合并、尚未发版。同步 PR 保留为未合并状态。"
+            echo
+            echo "- 上游 Release: ${UPSTREAM_URL}"
+            echo "- 同步 PR: ${PR_URL}"
+            echo "- 工作流运行: ${RUN_URL}"
+            echo "- 触发时间: $(date -u +%FT%TZ)"
+            echo
+            echo "修复构建问题后，请关闭该 issue 并重新触发 workflow。"
+          } > "$BODY"
+          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$FORK_REPO" --body-file "$BODY"
+          else
+            gh issue create --repo "$FORK_REPO" --title "$ISSUE_TITLE" --body-file "$BODY"
+          fi
