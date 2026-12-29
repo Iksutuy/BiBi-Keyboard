@@ -2,7 +2,8 @@
 
 > **2026-12-24 更新**：代码已合入上游 `v4.7.2`（`upstream/main` `03628dc7`，15 个提交；同步分支 `chore/sync-upstream-4.7.2`）并推进版本到 **`4.7.2-sui.1`**（`versionCode=185`）。合并 main 后由 release workflow 构建发布；上一发布为 `v4.7.1-sui.4`。上游 v4.7.2 的截图功能均已在 fork 中；本次补入设置 UI 重构、JVM 21 等后续改动，fork 特性全部保留。当前 `origin/main` 以 `git log origin/main` 为准。
 
-> 最后更新：2026-12-24（Asia/Shanghai）
+> 最后更新：2026-12-29（Asia/Shanghai）
+> 2026-12-29 更新：新增 `.github/workflows/upstream-sync.yml` 自动跟随上游最新 Release（含 Pre-release），见第 8 节。
 > 适用仓库：`D:\Project\BiBi-Keyboard`（`Iksutuy/BiBi-Keyboard`）
 > 配套仓库：`D:\Project\fcitx5-android-bibi-keyboard`（Fcitx fork，最新 `v0.4.3`）
 > 当前 `origin/main`（同步前）：`55ba641e`；同步分支已合入上游 `03628dc7`，版本推进到 `v4.7.2-sui.1` / `185`；上一 Release：`v4.7.1-sui.4`
@@ -133,7 +134,8 @@ $env:KEYSTORE_PASSWORD='syncclipboard-test'; $env:KEY_ALIAS='syncclipboard-test'
 
 - 上游 `BryceWG/BiBi-Keyboard`：当前 `upstream/main=03628dc7`（v4.7.2 tag 之后 13 个设置 UI/JVM21 提交）；同步分支已包含该提交，**0 上游独有提交**。2026-12-24 同步冲突 4 个文件（CHANGELOG/CHANGELOG_EN、`app/build.gradle.kts` 的 versionName、`version.json`），均按“保留本地版本/特性 + 记录上游 v4.7.2 段”解决。
 - 审计/流程：`UPSTREAM_SYNC.md`（上游热点、冲突规则、同步步骤、验证、版本策略、回退）。
-- 当前**没有**自动 upstream-sync workflow；`UPSTREAM_SYNC.md` 记录手动流程：`git fetch upstream` → `chore/sync-upstream-YYYYMMDD` → merge `upstream/main` → 解决冲突 → 验证 → PR → 合并。2026-12-24 的同步使用 `chore/sync-upstream-4.7.2`，版本推进到 4.7.2-sui.1 / 185，合并后由 release workflow 构建发布。
+- 自动同步：`.github/workflows/upstream-sync.yml`（2026-12-29 新增）每天 UTC 03:00 检查上游最新 Release（含 Pre-release），按 `<上游完整版本>-sui.N` 推进版本，自动解决 CHANGELOG/version.json/仅版本字段的 build.gradle.kts 冲突；其他冲突停止并创建/更新 issue。构建校验通过后创建/合并 PR，并显式 dispatch `release-on-version-bump.yml`（`force_release=true`）。同一 tag 的 open issue 存在时会跳过后续定时运行，关闭 issue 后重试；dry run 不跳过。需仓库设置允许 `GITHUB_TOKEN` 创建 PR（已启用），workflow 使用 `contents/pull-requests/issues/actions: write`。
+- 手动流程仍见 `UPSTREAM_SYNC.md` 第 3 节；自动流程见第 3.1 节。2026-12-24 的同步使用 `chore/sync-upstream-4.7.2`，版本推进到 4.7.2-sui.1 / 185；当前最新上游 Pre-release `v5.0.0-beta.1` 与 fork 存在代码冲突，自动流程首次实际运行会停在 issue。
 - 关键冲突热点：`ui/floating/*`、`AsrRecognitionService.kt`、`AndroidManifest.xml`、5 个 `strings_floating.xml`、`OtherSettingsActions/Screen.kt`、`app/build.gradle.kts`、`proguard-rules.pro`、`App.kt`、README/CHANGELOG、`settings.gradle.kts`（若未来加 `:scripts`）。
 - 上游活跃文件（当前与上游一致，改动前先对齐）：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、release workflow、`version.json`（发布自动更新）。
 - 未来同步时保留：`AsrRecognitionService` microphone FGS、`RecognitionMicForeground`、SUI 直连/`PrivilegedKeepAliveUserService`/ProGuard keep、FGS 自愈、`versionName` 后缀、5 locale 文案、fork 新增测试/docs。

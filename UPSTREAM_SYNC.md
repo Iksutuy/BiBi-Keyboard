@@ -3,6 +3,7 @@
 > 对象：fork `Iksutuy/BiBi-Keyboard`（origin）同步上游 `BryceWG/BiBi-Keyboard`（`upstream`）。
 > 审计基准：2026-12-24（v4.7.2 同步后）；当前同步分支：`chore/sync-upstream-4.7.2`。
 > 本文只描述审计结论与操作流程，不改代码；同步 PR 不要顺手混入工具链迁移。
+> 2026-12-29 新增自动同步 workflow（`.github/workflows/upstream-sync.yml`），见第 3.1 节。
 
 ## 1. 当前审计（2026-12-24，v4.7.2 同步后）
 
@@ -144,6 +145,21 @@ git merge-base --is-ancestor upstream/main origin/main   # 应为 0
 ```
 
 **上游 force-push 时**：`git fetch upstream --prune` 后重新跑第 1 步审计（merge-base 可能变化、旧提交可能不可达），把新的 `upstream/main` 正常 merge 进 `main` 并解决冲突；不要改写 `main` 历史。**不要**因为“看起来落后”把 main reset 到上游。
+
+## 3.1 自动同步 workflow（2026-12-29 新增）
+
+`.github/workflows/upstream-sync.yml` 每天 UTC 03:00（北京时间 11:00）检查 `BryceWG/BiBi-Keyboard` 最新 GitHub Release（含 Pre-release），也支持手动 `workflow_dispatch`（`dry_run=true` 只准备与构建校验，不推送/不合并/不发布/不建 issue）。
+
+自动流程：
+
+1. 取最新 Release tag，若已是 `main` 祖先则直接结束；否则计算版本 `<上游完整版本>-sui.N`（同上游版本递增 `N`）与 `versionCode = max(current, upstream) + 1`。
+2. `git merge --no-commit --no-ff <tag>`。自动解决白名单元数据冲突：`app/build.gradle.kts`（仅 `versionName`/`versionCode` 行）、`version.json`（保留 fork 侧，发布后由 release workflow 更新）、`CHANGELOG.md`/`CHANGELOG_EN.md`（保留 fork 历史并加入上游新段）。其他任何冲突都停止，不推送、不合并、不发布。
+3. 更新 `versionName`/`versionCode`，生成中英文 `v<version>` release notes 段落，并替换 README 中当前版本/上游基线。
+4. 运行 `python3 -m unittest discover -s scripts -p 'test_upstream_sync.py' -v` 和 `./gradlew --no-daemon :app:compileDebugKotlin :app:ktlintMainSourceSetCheck`；失败则停止。
+5. 使用 `GITHUB_TOKEN` 推分支、创建 PR、以 **merge commit** 合并 `main`；随后显式 `gh workflow run release-on-version-bump.yml --ref main -f force_release=true` 触发原有 release workflow（`GITHUB_TOKEN` 的 push 不会自动触发其他 workflow）。`version.json` 由 release workflow 发布后更新。
+6. 任一失败步骤会在最后创建/更新标题为 `[upstream-sync] <tag> blocked` 的 issue，附冲突文件、解析输出与构建日志末尾。同一 tag 的 issue 仍处于 open 状态时，后续定时/手动运行会跳过（关闭 issue 后可重试）；dry run 不受此限制。需开启仓库设置 “Allow GitHub Actions to create and approve pull requests”（`can_approve_pull_request_reviews=true`）；workflow 声明 `contents/pull-requests/issues/actions: write` 权限。
+
+注意：当前上游最新 Release 为 `v5.0.0-beta.1`，其与 fork 存在代码/资源/上游 release workflow 冲突；首次实际运行预期会创建 issue 并停止，不会合并或发版。代码冲突需人工处理后，后续 Release 才能继续自动同步。
 
 ## 4. 合并后验证清单
 

@@ -1,0 +1,128 @@
+# BiBi-Keyboard 上游自动同步 Workflow 设计
+
+## 问题与目标
+
+当前 fork `Iksutuy/BiBi-Keyboard` 只能按 `UPSTREAM_SYNC.md` 手动同步上游，缺少自动化。目标是在 fork 仓库增加一个 GitHub Actions 工作流，按上游最新 Release（含 Pre-release）自动执行：
+
+1. 检测上游最新 Release，判断是否尚未合入 fork `main`。
+2. 合并上游 Release tag，自动处理版本/变更日志等可预期冲突；遇到代码冲突时停止并创建/更新 issue。
+3. 按 fork 规则推进 `versionName` / `versionCode`，生成中英文 CHANGELOG 与 README 版本信息。
+4. 本地构建校验通过后，用 `GITHUB_TOKEN` 创建同步 PR、以 merge commit 合并到 `main`。
+5. 合并后显式触发现有 `release-on-version-bump.yml`，由现有发布流程构建签名 APK、创建 Release、更新 `version.json`。
+
+## 非目标
+
+- 不自动解决代码、资源、Gradle 依赖或上游 release workflow 的冲突；这些冲突只报告 issue。
+- 不跟随 `upstream/main` 中尚未发布为 Release 的提交；只跟随 GitHub Release（包含预发布）。
+- 不修改现有 release workflow 的签名、ABI、release notes 提取、version.json 更新逻辑。
+- 不在本变更中手动解决 `v5.0.0-beta.1` 的现有代码冲突；工作流首次实际运行会按设计停下并报告。
+
+## 当前基线（2026-12-29）
+
+- fork `origin/main`：`10ab6b37`，`versionName=4.7.2-sui.1`、`versionCode=185`；`version.json` 已由上次 release workflow 更新。
+- 上游 `BryceWG/BiBi-Keyboard` 最新 Release：Pre-release `v5.0.0-beta.1`（2026-12-28），stable 最新仍为 `v4.7.2`（已同步）。
+- `upstream/main` 比 `v5.0.0-beta.1` 多 3 个提交，但本工作流按 Release tag 同步。
+- 预演合并 `origin/main` 与 `v5.0.0-beta.1`：`app/build.gradle.kts` 冲突仅在 `versionCode` / `versionName` 行；`CHANGELOG*.md`、`version.json` 可预期；另有代码/资源/上游 release workflow 等真实冲突，将由工作流报告为 issue。
+- 现有 `release-on-version-bump.yml` 由 push `main` 且 `versionCode` 变化触发；其 `workflow_dispatch` 支持 `force_release=true`。`GITHUB_TOKEN` 产生的 push 不会递归触发其他 workflow，因此同步 workflow 合并后必须显式 `gh workflow run` 触发 release workflow。
+- 仓库 Actions 设置：`can_approve_pull_request_reviews=true`（用户已授权启用），workflow 内显式声明 `contents/pull-requests/issues/actions: write` 权限。
+- 当前没有 PAT secret；只使用 `secrets.GITHUB_TOKEN`。
+
+## 已确认决策（用户 2026-12-29）
+
+- 同步目标：上游最新 Release，包含 Pre-release。
+- 自动化程度：全自动——同步、版本推进、构建校验、PR、合并、触发 Release。
+- 版本命名：`<上游完整版本>-sui.N`，例如 `5.0.0-beta.1-sui.1`；同一上游版本后续同步递增 `.2`、`.3`。
+- PR/合并权限：启用 `GITHUB_TOKEN` 创建/合并 PR。
+- 冲突处理：自动创建/更新 issue 并停止，不推送冲突内容、不合并、不发版。
+
+## 方案与取舍
+
+### 触发
+
+- `schedule`：每天 UTC 03:00（北京时间 11:00）。
+- `workflow_dispatch`：支持 `dry_run` 布尔输入；dry run 执行检测、合并、版本推进和本地构建校验，但不 push、不建 PR、不合并、不触发 Release、不创建 issue。
+- `concurrency: upstream-sync`，不取消正在运行的同步，避免重复合并。
+- 不增加 `push` 触发，避免与现有发布/人工提交形成循环。
+- 若同一上游 tag 已有 open 的 `[upstream-sync] <tag> blocked` issue，非 dry-run 运行直接跳过（成功退出），关闭 issue 后才会重试，避免每天重复失败/评论。
+
+### 检测与版本计算
+
+- 用 `gh api repos/BryceWG/BiBi-Keyboard/releases?per_page=100` 获取 Release，筛选 `draft == false` 且 tag 匹配 SemVer（允许 prerelease），按 `published_at`（缺失用 `created_at`）取最新；因此当前会选中 `v5.0.0-beta.1`。
+- 若 tag 提交已是 fork `main` 祖先，直接成功退出（幂等）。
+- 从 fork 当前 `app/build.gradle.kts` 与上游 tag 的 `app/build.gradle.kts` 解析版本：
+  - `upstream_version = tag 去掉前导 v`。
+  - 当前 fork 版本若为 `<upstream_version>-sui.N`，新后缀为 `N+1`；否则为 `sui.1`。
+  - `new_version_name = <upstream_version>-sui.<N>`。
+  - `new_version_code = max(current_code, upstream_code) + 1`。
+- 以当前基线、上游 `v5.0.0-beta.1` 为例：结果为 `5.0.0-beta.1-sui.1` / `versionCode=186`。
+
+### 合并与可自动处理的冲突
+
+- `git merge --no-commit --no-ff <tag>`；所有冲突先收集。
+- 只允许自动处理以下元数据冲突：
+  - `app/build.gradle.kts`：仅当每个冲突块的双方内容都只包含 `versionCode` / `versionName` 赋值时，保留 fork 侧；后续版本推进再写入新版本号。其他依赖/构建冲突视为代码冲突。
+  - `version.json`：保留 fork 当前内容；发布成功后由 release workflow 更新。
+  - `CHANGELOG.md` / `CHANGELOG_EN.md`：从上游 tag 的对应 CHANGELOG 提取新版本段，拼接在 fork 现有历史之前；不丢失任何 fork 历史。
+- 任何其他文件冲突（代码、资源、proguard、release workflow 等）→ 不提交合并，工作流失败并创建/更新 issue，列出冲突文件和上游 Release。
+- 自动解决完成后先提交 merge commit，再提交版本/文档准备 commit。
+
+### 版本与文档准备
+
+- `app/build.gradle.kts` 写入新 `versionName` / `versionCode`。
+- 从上游 tag 的 `CHANGELOG.md` 提取上游版本段，生成新的 fork 版本段：包含新版本标题、上游 Release 链接/短 SHA、fork 特性保留说明，以及上游版本段正文；插入 `CHANGELOG.md` 顶部。`CHANGELOG_EN.md` 同理。
+- README：把当前 fork 版本字符串替换为新版本（含 release 链接），把当前上游基线反引号版本替换为新上游版本；不改历史段落。
+- `version.json` 不在同步 PR 中手改，由 release workflow 发布后更新。
+- `FORK_KNOWLEDGE_BASE.md` / `UPSTREAM_SYNC.md` 不在自动同步中全局替换，以免破坏历史审计记录；本次新增本 workflow 的说明。
+
+### 构建校验
+
+- 在创建 PR/合并前运行：
+  - `python3 -m unittest discover -s scripts -p 'test_upstream_sync.py' -v`
+  - `./gradlew --no-daemon :app:compileDebugKotlin :app:ktlintMainSourceSetCheck`
+- 运行环境：`ubuntu-latest`、Java 21、Gradle setup、Android SDK（`platform-tools`，与现有 release workflow 一致）。
+- 不跑完整 `testDebugUnitTest`（仓库存在既有测试源编译错误，见知识库）；不跑 `assembleRelease`（由 release workflow 做）。
+- 构建失败时停止在本地分支，不 push/不合并，并创建/更新 issue（含日志末尾）。
+
+### PR、合并与触发 Release
+
+- 推送分支 `chore/sync-upstream-<safe-tag>-<run_id>`，用 `gh pr create` 创建 PR。
+- 用 `gh pr merge --merge` 以 merge commit 合并，保留上游祖先关系；不使用 squash/rebase。
+- 合并成功后 `gh workflow run release-on-version-bump.yml --ref main -f force_release=true` 触发现有 Release workflow；不等待其完成（避免长任务和 API 抖动导致同步误报失败），其构建/发布结果在 Actions 中独立可见。
+- 说明：因 `GITHUB_TOKEN` push 不触发 push workflow，显式 workflow_dispatch 是必要步骤；`force_release=true` 保证即使 `HEAD^` 检测不满足也能发布本次版本。
+- 本流程需要 repo setting `can_approve_pull_request_reviews=true`；已由用户授权并启用。
+
+### 失败与 issue
+
+- 工作流在检测到需要同步后发生任何失败（冲突、构建、PR、合并、触发 Release），最后一步 `if: failure()`：
+  - 若 `/tmp/conflicts.txt` 存在，列冲突文件；
+  - 若 `/tmp/resolve.log` 存在，列自动处理输出；
+  - 若 `/tmp/build.log` 存在，附日志末尾；
+  - 按标题 `[upstream-sync] <tag> blocked` 查找已有 open issue：存在则评论，不存在则新建。
+- 不推送含冲突标记的分支；不自动 force-push、不删除未合并分支。
+
+## 安全与回滚
+
+- Workflow 声明最小但足够的权限：`contents: write`、`pull-requests: write`、`issues: write`、`actions: write`。
+- Checkout 使用 `persist-credentials: false`；`GH_TOKEN` 仅注入需要 `gh`/push 的步骤，构建步骤不显式获得 token。
+- 自动合并的代码来自受信任的上游 Release，但构建阶段仍会执行上游代码；这是自动同步的固有风险，用户已确认启用全自动。回滚方式：合并 commit 可在 GitHub revert；或禁用/删除 workflow 并手动 revert 对应 release commit。
+- 当前上游 `v5.0.0-beta.1` 存在真实代码冲突，因此首次自动运行预计会创建 issue 并停止，不合并。
+
+## 测试策略
+
+- `scripts/upstream_sync.py` 的纯函数与 git 冲突集成用 Python `unittest` 覆盖：
+  - Release 筛选（含 prerelease、忽略 draft/非 SemVer）；
+  - 版本解析/推进（新上游版本 `.1`、同上游版本递增 `.N`、versionCode 取 max+1）；
+  - CHANGELOG 段提取、合并拼接（保留 fork 历史）、fork 段生成；
+  - 仅版本字段冲突可解决、含非版本字段冲突返回失败；
+  - 临时 git 仓库中真实 `git merge` 冲突后解析、commit 准备流程；
+  - README 版本替换。
+- Workflow YAML 解析校验（本地 YAML 解析 + 关键字段断言）。
+- 合并后在 GitHub Actions 手动 `workflow_dispatch` 验证：
+  - dry run 验证检测/冲突识别（当前 v5 beta 预期停在冲突解析并失败，不产生推送）；
+  - 必要时实际运行验证 issue 创建/更新；PR/合并/Release 路径将在首次无代码冲突的上游 Release 时验证。
+
+## 未决问题
+
+- 上游 `v5.0.0-beta.1` 的代码冲突需要后续单独人工同步；自动工作流只会创建/更新 issue。
+- 自动 PR 使用 `GITHUB_TOKEN`，其创建的 PR 不会触发其他 push workflow；本流程已显式 dispatch Release workflow，但不会附加 PR CI 状态检查（仓库当前无 PR CI）。
+- 自动同步不更新 `FORK_KNOWLEDGE_BASE.md` / `UPSTREAM_SYNC.md` 的历史审计内容，仅本次更新 workflow 说明。
