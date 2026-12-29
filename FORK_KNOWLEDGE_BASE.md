@@ -61,7 +61,7 @@ Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v5.0.0-beta.1-su
 | DashScope（百炼/千问 MaaS/Workspace） | `app/src/main/assets/plugins/scripts/dashscope.bibi-asr.js`、`app/src/main/assets/plugins/manifest-lock.json`、`store/DashScopePrefsCompat.kt`、`store/LegacyProviderConfigFields.kt` | `scripts/test_dashscope_plugin_contract.py`、`DashScopePrefsCompatTest` |
 | 上游同步 | `UPSTREAM_SYNC.md` | 本文件、README |
 
-**共享上游基础设施（不是 fork 独有）**：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、`.github/workflows/release-on-version-bump.yml`、`version.json`——与上游 v5 同源（v5 release workflow 自动识别 `-beta` 等预发布后缀并跳过 `version.json`）；改动前先读 `UPSTREAM_SYNC.md` 与第 6 节。
+**共享上游基础设施（不是 fork 独有）**：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、`.github/workflows/release-on-version-bump.yml`、`version.json`——与上游 v5 同源，但 fork 保留 `GITHUB_REPOSITORY` 的 `version.json` download_url 适配；v5 release workflow 自动识别 `-beta` 等预发布后缀并跳过 `version.json`；改动前先读 `UPSTREAM_SYNC.md` 与第 6 节。
 
 ## 4. 防回归红线（改代码前必读）
 

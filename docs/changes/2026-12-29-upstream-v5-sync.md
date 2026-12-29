@@ -22,7 +22,7 @@
    - `manifest-lock.json`：版本 `1.3.1`；新增 `workspaceId` 文本字段（仅 `cn`/`intl`/`custom` 可见）；region 选项加入 qianwen 两项；`allowedDomains` 加入百炼域名；`hotwordSync.scopeConfigKeys` 加入 `workspaceId`；同步更新脚本 sha256。
    - 迁移：`LegacyPrefsKeys.KEY_DASH_WORKSPACE_ID` + `LegacyProviderConfigFields.DashScope.WORKSPACE_ID` 读取旧 `dash_workspace_id`；`DashScopePrefsCompat.normalizeDashRegion` 保留 qianwen 区域；`PrefsAsrVendorFields` 继续备份旧 Workspace 字段。
    - `scripts/test_dashscope_plugin_contract.py` 静态守护插件补丁、manifest 字段/摘要与迁移字段。
-4. **构建/发布**：`app/build.gradle.kts` 版本推进到 `5.0.0-beta.1-sui.1` / `186`，保留 `dev.rikka.shizuku:api` 依赖；`proguard-rules.pro` 合并 fork SUI 规则与上游插件热词保留规则；release workflow 取上游 v5（自动识别 `-beta` 并发布 Pre-release、跳过 `version.json`）。
+4. **构建/发布**：`app/build.gradle.kts` 版本推进到 `5.0.0-beta.1-sui.1` / `186`，保留 `dev.rikka.shizuku:api` 依赖；`proguard-rules.pro` 合并 fork SUI 规则与上游插件热词保留规则；release workflow 取上游 v5（自动识别 `-beta` 并发布 Pre-release、跳过 `version.json`），并恢复 fork 的 `GITHUB_REPOSITORY` download_url 适配（合同测试已加断言）。
 5. **CHANGELOG/README**：helper 生成 `v5.0.0-beta.1-sui.1` 段（置顶，保留全部历史与上游 v5 段）；README 当前版本/上游基线更新。
 
 ## 验证
