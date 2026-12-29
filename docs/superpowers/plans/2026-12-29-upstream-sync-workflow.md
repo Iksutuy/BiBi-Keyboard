@@ -82,3 +82,11 @@
 - [ ] 更新记忆库、清理 worktree/分支；向用户报告。
 
 **验收：** workflow 存在于 `main`；脚本测试与构建校验有证据；首次运行按设计处理 `v5.0.0-beta.1` 冲突（不合并、不发版，issue 创建/更新）；用户得到明确结果与后续人工处理入口。
+
+## 执行修订（独立审查后，2026-12-29）
+
+- 按独立审查拆分 workflow job：`prepare`（写权限，仅可信脚本/git/gh）→ `verify`（`contents: read` 构建，最后一步）→ `finalize`（不 checkout，merge + 主分支校验 + dispatch Release）→ `report-verify-failure`（只报 issue）。
+- 早期失败与构建/合并失败分别创建/更新 issue；dry run 跳过构建；open issue 跳过后续重试。
+- Release 选择改为 SemVer 最高（旧维护版更晚发布不回退），并拒绝低于当前 fork 基线的上游版本；README 只改第一处当前反引号基线；测试增至 35 个。
+- 现有 release workflow 保持未修改，固定 `prerelease: false` 的限制已写入 spec/UPSTREAM_SYNC/KB。
+- `git diff --check main` 通过（测试 fixture 冲突标记改为缩进，解析器支持缩进标记）。

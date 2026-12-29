@@ -49,3 +49,7 @@ docs/.vitepress/cache
 app/.cxx/Debug/
 # CocoIndex Code (ccc)
 /.cocoindex_code/
+
+# Python bytecode from maintenance scripts
+__pycache__/
+*.pyc

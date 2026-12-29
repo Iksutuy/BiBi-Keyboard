@@ -163,6 +163,56 @@ class SelectLatestReleaseTests(unittest.TestCase):
         selected = sync.select_latest_release(releases)
         self.assertEqual(selected["tag_name"], "v5.0.0-beta.1")
 
+    def test_selects_highest_semver_over_newer_maintenance_release(self) -> None:
+        releases = [
+            {
+                "tag_name": "v5.0.0-beta.1",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-28T00:00:00Z",
+            },
+            {
+                "tag_name": "v4.7.3",
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2026-12-30T00:00:00Z",
+            },
+            {
+                "tag_name": "v5.0.0-beta.10",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-26T00:00:00Z",
+            },
+            {
+                "tag_name": "v5.0.0-beta.2",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-27T00:00:00Z",
+            },
+        ]
+        self.assertEqual(
+            sync.select_latest_release(releases)["tag_name"], "v5.0.0-beta.10"
+        )
+
+    def test_stable_release_ranks_above_its_prerelease(self) -> None:
+        releases = [
+            {
+                "tag_name": "v5.0.0-beta.10",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-31T00:00:00Z",
+            },
+            {
+                "tag_name": "v5.0.0",
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2026-12-01T00:00:00Z",
+            },
+        ]
+        self.assertEqual(
+            sync.select_latest_release(releases)["tag_name"], "v5.0.0"
+        )
+
     def test_falls_back_to_created_at_when_published_at_is_missing(self) -> None:
         releases = [
             {
@@ -215,6 +265,12 @@ class VersionTests(unittest.TestCase):
             sync.compute_next_version("4.7.2", 42, "4.7.2", 43),
             ("4.7.2-sui.1", 44),
         )
+
+    def test_rejects_downgrade_to_older_upstream_version(self) -> None:
+        with self.assertRaises(sync.SyncError):
+            sync.compute_next_version("5.0.0-beta.1-sui.1", 186, "4.7.3", 190)
+        with self.assertRaises(sync.SyncError):
+            sync.compute_next_version("5.0.0-sui.1", 200, "5.0.0-beta.1", 190)
 
     def test_replace_versions_updates_only_version_fields(self) -> None:
         updated = sync.replace_versions(GRADLE_TEMPLATE, "5.0.0-beta.1-sui.1", 186)
@@ -334,13 +390,13 @@ class ConflictResolutionTests(unittest.TestCase):
     def test_resolves_two_way_version_only_conflict_to_ours(self) -> None:
         conflict = """android {
     defaultConfig {
-<<<<<<< HEAD
+ <<<<<<< HEAD
         versionCode = 185
         versionName = "4.7.2-sui.1"
-=======
+ =======
         versionCode = 186
         versionName = "5.0.0-beta.1"
->>>>>>> v5.0.0-beta.1
+ >>>>>>> v5.0.0-beta.1
     }
 }
 """
@@ -357,13 +413,13 @@ class ConflictResolutionTests(unittest.TestCase):
         conflict = """<<<<<<< HEAD
         versionCode = 185
         versionName = "4.7.2-sui.1"
-||||||| base
+ ||||||| base
         versionCode = 100
         versionName = "4.7.1"
-=======
+ =======
         versionCode = 186
         versionName = "5.0.0-beta.1"
->>>>>>> v5.0.0-beta.1
+ >>>>>>> v5.0.0-beta.1
 """
         resolved = sync.resolve_version_only_conflicts(conflict)
         self.assertEqual(
@@ -374,10 +430,10 @@ class ConflictResolutionTests(unittest.TestCase):
     def test_rejects_conflict_when_theirs_contains_dependency_change(self) -> None:
         conflict = """<<<<<<< HEAD
         versionCode = 185
-=======
+ =======
         versionCode = 186
         implementation("foo:bar:1.0")
->>>>>>> v5.0.0-beta.1
+ >>>>>>> v5.0.0-beta.1
 """
         self.assertIsNone(sync.resolve_version_only_conflicts(conflict))
 
@@ -385,33 +441,33 @@ class ConflictResolutionTests(unittest.TestCase):
         conflict = """<<<<<<< HEAD
         versionCode = 185
         buildConfigField("String", "KEY", "\\"value\\"")
-=======
+ =======
         versionCode = 186
->>>>>>> v5.0.0-beta.1
+ >>>>>>> v5.0.0-beta.1
 """
         self.assertIsNone(sync.resolve_version_only_conflicts(conflict))
 
     def test_rejects_mixed_conflict_blocks(self) -> None:
         conflict = """<<<<<<< HEAD
         versionCode = 185
-=======
+ =======
         versionCode = 186
->>>>>>> v5.0.0-beta.1
+ >>>>>>> v5.0.0-beta.1
 
-<<<<<<< HEAD
+ <<<<<<< HEAD
         implementation("foo:bar:1.0")
-=======
+ =======
         implementation("foo:bar:2.0")
->>>>>>> v5.0.0-beta.1
+ >>>>>>> v5.0.0-beta.1
 """
         self.assertIsNone(sync.resolve_version_only_conflicts(conflict))
 
     def test_rejects_conflict_side_without_version_assignments(self) -> None:
         conflict = """<<<<<<< HEAD
-=======
+ =======
         versionCode = 186
         versionName = "5.0.0-beta.1"
->>>>>>> v5.0.0-beta.1
+ >>>>>>> v5.0.0-beta.1
 """
         self.assertIsNone(sync.resolve_version_only_conflicts(conflict))
 
@@ -438,6 +494,17 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("`4.7.2-sui.10`", updated)
         self.assertNotIn("4.7.2-sui.1`", updated)
 
+
+    def test_update_readme_versions_does_not_rewrite_later_baseline_mentions(self) -> None:
+        text = (
+            "当前测试版 `4.7.2-sui.1`，代码已合入上游 `4.7.2`。\n"
+            "历史：上游 `4.7.2` 是当时基线。\n"
+        )
+        updated = sync.update_readme_versions(
+            text, "4.7.2-sui.1", "5.0.0-beta.1-sui.1", "5.0.0-beta.1"
+        )
+        self.assertIn("代码已合入上游 `5.0.0-beta.1`", updated)
+        self.assertIn("历史：上游 `4.7.2` 是当时基线。", updated)
 
 class TempRepoTestCase(unittest.TestCase):
     """Base class providing an isolated git repository per integration test."""
@@ -847,6 +914,34 @@ class CliTests(TempRepoTestCase):
             "new_version_name=5.0.0-beta.1-sui.1\nnew_version_code=187\n",
         )
 
+
+class WorkflowContractTests(unittest.TestCase):
+    """The sync workflow keeps the expected safety boundaries and release hook."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_workflow_triggers_separation_and_release_dispatch(self) -> None:
+        text = (self.ROOT / ".github/workflows/upstream-sync.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('cron: "0 3 * * *"', text)
+        self.assertIn("workflow_dispatch:", text)
+        self.assertIn("dry_run:", text)
+        for job in ("prepare:", "verify:", "finalize:", "report-verify-failure:"):
+            self.assertIn(f"\n  {job}\n", text)
+        self.assertIn("    permissions:\n      contents: read\n", text)
+        self.assertIn("GITHUB_RUN_ATTEMPT", text)
+        self.assertIn("force_release=true", text)
+        self.assertIn("needs: [prepare, verify]", text)
+
+    def test_release_workflow_section_regex_is_the_one_we_generate_for(self) -> None:
+        release = (
+            self.ROOT / ".github/workflows/release-on-version-bump.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "pattern = rf'(## v?{re.escape(version)}[^\\n]*\\n)(.*?)(?=\\n---|\\n## v|\\Z)'",
+            release,
+        )
 
 if __name__ == "__main__":
     unittest.main()

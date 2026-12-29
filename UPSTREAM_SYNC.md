@@ -148,18 +148,23 @@ git merge-base --is-ancestor upstream/main origin/main   # 应为 0
 
 ## 3.1 自动同步 workflow（2026-12-29 新增）
 
-`.github/workflows/upstream-sync.yml` 每天 UTC 03:00（北京时间 11:00）检查 `BryceWG/BiBi-Keyboard` 最新 GitHub Release（含 Pre-release），也支持手动 `workflow_dispatch`（`dry_run=true` 只准备与构建校验，不推送/不合并/不发布/不建 issue）。
+`.github/workflows/upstream-sync.yml` 每天 UTC 03:00（北京时间 11:00）检查 `BryceWG/BiBi-Keyboard` 最高 SemVer 的 GitHub Release（含 Pre-release；旧维护版即使更晚发布也不会回退；同版本按发布时间 tie-break），也支持手动 `workflow_dispatch`（`dry_run=true` 只做检测、合并与版本准备，跳过构建、不推送/不建 PR/不合并/不发布/不建 issue）。
 
-自动流程：
+自动流程（job 分离：`prepare` 有写权限但不执行上游代码；`verify` 只读执行构建；`finalize` 不 checkout 只做 merge/dispatch；`report-verify-failure` 只报 issue）：
 
-1. 取最新 Release tag，若已是 `main` 祖先则直接结束；否则计算版本 `<上游完整版本>-sui.N`（同上游版本递增 `N`）与 `versionCode = max(current, upstream) + 1`。
-2. `git merge --no-commit --no-ff <tag>`。自动解决白名单元数据冲突：`app/build.gradle.kts`（仅 `versionName`/`versionCode` 行）、`version.json`（保留 fork 侧，发布后由 release workflow 更新）、`CHANGELOG.md`/`CHANGELOG_EN.md`（保留 fork 历史并加入上游新段）。其他任何冲突都停止，不推送、不合并、不发布。
-3. 更新 `versionName`/`versionCode`，生成中英文 `v<version>` release notes 段落，并替换 README 中当前版本/上游基线。
-4. 运行 `python3 -m unittest discover -s scripts -p 'test_upstream_sync.py' -v` 和 `./gradlew --no-daemon :app:compileDebugKotlin :app:ktlintMainSourceSetCheck`；失败则停止。
-5. 使用 `GITHUB_TOKEN` 推分支、创建 PR、以 **merge commit** 合并 `main`；随后显式 `gh workflow run release-on-version-bump.yml --ref main -f force_release=true` 触发原有 release workflow（`GITHUB_TOKEN` 的 push 不会自动触发其他 workflow）。`version.json` 由 release workflow 发布后更新。
-6. 任一失败步骤会在最后创建/更新标题为 `[upstream-sync] <tag> blocked` 的 issue，附冲突文件、解析输出与构建日志末尾。同一 tag 的 issue 仍处于 open 状态时，后续定时/手动运行会跳过（关闭 issue 后可重试）；dry run 不受此限制。需开启仓库设置 “Allow GitHub Actions to create and approve pull requests”（`can_approve_pull_request_reviews=true`）；workflow 声明 `contents/pull-requests/issues/actions: write` 权限。
+1. 取 Release tag，若已是 `main` 祖先则直接结束；否则计算版本 `<上游完整版本>-sui.N`（同上游版本递增 `N`）与 `versionCode = max(current, upstream) + 1`；拒绝低于当前 fork 基线的上游版本。
+2. `prepare` job 执行 `git merge --no-commit --no-ff <tag>`。自动解决白名单元数据冲突：`app/build.gradle.kts`（仅 `versionName`/`versionCode` 行）、`version.json`（保留 fork 侧，发布后由 release workflow 更新）、`CHANGELOG.md`/`CHANGELOG_EN.md`（保留 fork 历史并加入上游新段）。其他任何冲突都停止，不推送、不合并、不发布，并创建/更新 issue。
+3. 更新 `versionName`/`versionCode`，生成中英文 `v<version>` release notes 段落，并替换 README 中当前版本与第一处当前上游基线（不改历史段落）；helper 单测 `python3 -m unittest discover -s scripts -p 'test_upstream_sync.py' -v` 在 `prepare` 中运行。
+4. `prepare` 推送分支 `chore/sync-upstream-<tag>-<run_id>-<run_attempt>` 并用 `GITHUB_TOKEN` 创建 PR。PR 在构建前创建，但只有 `verify` job（`contents: read`，checkout 该分支）运行 `./gradlew --no-daemon :app:compileDebugKotlin :app:ktlintMainSourceSetCheck` 通过后，`finalize` 才会合并。
+5. `finalize` job 用 **merge commit** 合并 PR（轮询 mergeable），轮询 `main` ref 直到等于 merge commit，然后显式 `gh workflow run release-on-version-bump.yml --ref main -f force_release=true` 触发原有 release workflow（重试 dispatch 并确认 run 出现；`GITHUB_TOKEN` 的 push 不会自动触发其他 workflow）。合并成功后删除同步分支；`version.json` 由 release workflow 发布后更新。
+6. 任一阶段失败都会创建/更新 issue：`prepare` 失败附冲突文件/解析输出（拿到 tag 前失败则标题回退 `[upstream-sync] workflow failed`）；`verify` 失败由 `report-verify-failure` job 报 issue 并保留未合并 PR；`finalize` 失败提示 PR 可能已合并但 Release 未触发。同一 tag 的 `[upstream-sync] <tag> blocked` issue 仍处于 open 状态时，后续定时/手动运行会跳过（关闭 issue 后可重试）；dry run 不受此限制且不建 issue。
 
-注意：当前上游最新 Release 为 `v5.0.0-beta.1`，其与 fork 存在代码/资源/上游 release workflow 冲突；首次实际运行预期会创建 issue 并停止，不会合并或发版。代码冲突需人工处理后，后续 Release 才能继续自动同步。
+需要仓库设置：`can_approve_pull_request_reviews=true`（允许 `GITHUB_TOKEN` 创建/合并 PR）且 Issues 已启用（本仓库此前关闭，2026-12-29 已启用）。workflow 按 job 声明最小权限，不把上游构建与写权限放在同一 job。
+
+注意：
+- 当前上游最高 Release 为 `v5.0.0-beta.1`，其与 fork 存在代码/资源/上游 release workflow 冲突（21 个文件）；首次实际运行预期会创建 issue 并停止，不会合并或发版。代码冲突需人工处理后，后续 Release 才能继续自动同步。
+- 现有 `release-on-version-bump.yml` 未修改且固定 `prerelease: false`：即使同步上游 Pre-release，fork 的 GitHub Release 仍按正式 Release 标记。
+- 若 Release workflow 被 dispatch 后自身构建失败，同步 workflow 不等待/不自动重试；失败在 Actions 中独立可见，可手动 force_release 重跑。
 
 ## 4. 合并后验证清单
 

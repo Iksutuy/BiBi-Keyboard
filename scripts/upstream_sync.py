@@ -31,6 +31,9 @@ _SEMVER_TAG_RE = re.compile(
 )
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _MARKERS = ("<<<<<<<", "|||||||", "=======", ">>>>>>>")
+_SEMVER_CORE_RE = re.compile(
+    r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$"
+)
 _VERSION_ASSIGNMENT_RE = re.compile(r"^\s*(?:versionCode|versionName)\s*=\s*[^\n]+$")
 _TITLE_RE = re.compile(r"\A(#(?!#)[^\n]*\n)(?:[ \t]*\n)*")
 
@@ -49,6 +52,23 @@ def _strip_v(version: str) -> str:
         The version without a leading ``v``.
     """
     return version[1:] if version.startswith("v") else version
+
+
+def _semver_key(version: str) -> tuple[int, int, int, int, tuple[tuple[int, Any], ...]]:
+    """Return a sortable SemVer precedence key (build metadata ignored)."""
+    match = _SEMVER_CORE_RE.fullmatch(_strip_v(str(version).strip()))
+    if not match:
+        raise SyncError(f"invalid semantic version: {version!r}")
+    major, minor, patch = (int(match.group(i)) for i in (1, 2, 3))
+    prerelease = match.group(4)
+    if not prerelease:
+        return (major, minor, patch, 1, ())
+    identifiers = prerelease.split(".")
+    pre_key = tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in identifiers
+    )
+    return (major, minor, patch, 0, pre_key)
 
 
 def _release_timestamp(release: dict[str, Any]) -> datetime:
@@ -74,10 +94,11 @@ def _release_timestamp(release: dict[str, Any]) -> datetime:
 
 
 def select_latest_release(releases: list[dict[str, Any]]) -> dict[str, Any]:
-    """Pick the newest published SemVer release, including prereleases.
+    """Pick the highest published SemVer release, including prereleases.
 
-    Draft releases and non-SemVer tags are ignored.  The ``published_at``
-    timestamp wins; entries lacking it fall back to ``created_at``.
+    Draft releases and non-SemVer tags are ignored.  SemVer precedence wins so
+    a later maintenance release for an older major/minor cannot downgrade the
+    fork; ``published_at``/``created_at`` only break exact version ties.
 
     Args:
         releases: Raw GitHub releases API list.
@@ -100,7 +121,13 @@ def select_latest_release(releases: list[dict[str, Any]]) -> dict[str, Any]:
         candidates.append(release)
     if not candidates:
         raise SyncError("no published SemVer release found upstream")
-    return max(candidates, key=_release_timestamp)
+    return max(
+        candidates,
+        key=lambda release: (
+            _semver_key(str(release.get("tag_name") or "")),
+            _release_timestamp(release),
+        ),
+    )
 
 
 def parse_versions(text: str) -> tuple[str, int]:
@@ -174,6 +201,11 @@ def compute_next_version(
     current = _strip_v(str(current_name).strip())
     suffix_match = re.fullmatch(rf"{re.escape(base)}-sui\.(\d+)", current)
     suffix = int(suffix_match.group(1)) + 1 if suffix_match else 1
+    current_base = re.sub(r"-sui\.\d+$", "", current)
+    if current_base and _semver_key(base) < _semver_key(current_base):
+        raise SyncError(
+            f"upstream version {base} is older than current fork base {current_base}"
+        )
     new_version_name = f"{base}-sui.{suffix}"
     new_version_code = max(int(current_code), int(upstream_code)) + 1
     return new_version_name, new_version_code
@@ -368,7 +400,7 @@ def build_fork_changelog_section(
 
 def _is_marker_line(line: str) -> bool:
     """Return True when ``line`` starts with any standard conflict marker."""
-    return line.startswith(_MARKERS)
+    return line.lstrip().startswith(_MARKERS)
 
 
 def _side_is_version_only(lines: list[str]) -> bool:
@@ -412,7 +444,7 @@ def resolve_version_only_conflicts(text: str) -> str | None:
     index = 0
     while index < len(lines):
         line = lines[index]
-        if not line.startswith("<<<<<<<"):
+        if not line.lstrip().startswith("<<<<<<<"):
             if _is_marker_line(line):
                 return None
             out.append(line)
@@ -422,8 +454,8 @@ def resolve_version_only_conflicts(text: str) -> str | None:
         ours: list[str] = []
         while (
             index < len(lines)
-            and not lines[index].startswith("=======")
-            and not lines[index].startswith("|||||||")
+            and not lines[index].lstrip().startswith("=======")
+            and not lines[index].lstrip().startswith("|||||||")
         ):
             if _is_marker_line(lines[index]):
                 return None
@@ -431,9 +463,9 @@ def resolve_version_only_conflicts(text: str) -> str | None:
             index += 1
         if index >= len(lines):
             return None
-        if lines[index].startswith("|||||||"):
+        if lines[index].lstrip().startswith("|||||||"):
             index += 1
-            while index < len(lines) and not lines[index].startswith("======="):
+            while index < len(lines) and not lines[index].lstrip().startswith("======="):
                 if _is_marker_line(lines[index]):
                     return None
                 index += 1
@@ -441,7 +473,10 @@ def resolve_version_only_conflicts(text: str) -> str | None:
                 return None
         index += 1  # skip the ======= separator
         theirs: list[str] = []
-        while index < len(lines) and not lines[index].startswith(">>>>>>>"):
+        while (
+            index < len(lines)
+            and not lines[index].lstrip().startswith(">>>>>>>")
+        ):
             if _is_marker_line(lines[index]):
                 return None
             theirs.append(lines[index])
@@ -637,7 +672,9 @@ def update_readme_versions(
     updated = version_pattern.sub(replace_match, text)
     old_baseline = re.sub(r"-sui\.\d+$", "", _strip_v(current_version))
     if old_baseline and old_baseline != upstream_version:
-        updated = updated.replace(f"`{old_baseline}`", f"`{upstream_version}`")
+        updated = updated.replace(
+            f"`{old_baseline}`", f"`{upstream_version}`", 1
+        )
     return updated
 
 
