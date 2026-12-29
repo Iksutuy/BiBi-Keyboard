@@ -18,6 +18,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  UPSTREAM_REPO: BryceWG/BiBi-Keyboard
+  FORK_REPO: Iksutuy/BiBi-Keyboard
+
 jobs:
   prepare:
     name: Prepare upstream sync
@@ -38,8 +42,6 @@ jobs:
       branch: ${{ steps.prepare.outputs.branch }}
       pr_url: ${{ steps.publish.outputs.pr_url }}
     env:
-      UPSTREAM_REPO: BryceWG/BiBi-Keyboard
-      FORK_REPO: Iksutuy/BiBi-Keyboard
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout main
@@ -55,9 +57,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run upstream sync helper tests
-        run: python3 -m unittest discover -s scripts -p "test_upstream_sync.py" -v
-
       - name: Detect latest upstream release
         id: detect
         env:
@@ -67,10 +66,14 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Copy the trusted helper out of the repository before merging upstream
+          # changes, then run it in isolated mode so merged scripts cannot shadow
+          # Python standard-library imports.
+          git show HEAD:scripts/upstream_sync.py > /tmp/upstream_sync.py
           git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || true
           git fetch --tags --force upstream
           gh api "repos/${UPSTREAM_REPO}/releases?per_page=100" > /tmp/releases.json
-          TAG="$(python3 scripts/upstream_sync.py latest-release --releases /tmp/releases.json)"
+          TAG="$(python3 -I -P /tmp/upstream_sync.py latest-release --releases /tmp/releases.json)"
           UPSTREAM_VERSION="${TAG#v}"
           UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}/releases/tag/${TAG}"
           UPSTREAM_SHA="$(git rev-parse "${TAG}^{commit}")"
@@ -85,7 +88,7 @@ jobs:
           fi
           if [ "${DRY_RUN}" != "true" ]; then
             ISSUE_TITLE="[upstream-sync] ${TAG} blocked"
-            EXISTING_ISSUE="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"${ISSUE_TITLE}\") | .number" | head -1)"
+            EXISTING_ISSUE="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
             if [ -n "$EXISTING_ISSUE" ]; then
               echo "sync_needed=false" >> "$GITHUB_OUTPUT"
               echo "Open upstream-sync issue #${EXISTING_ISSUE} already tracks ${TAG}; skipping. Close that issue to retry."
@@ -95,7 +98,7 @@ jobs:
           echo "sync_needed=true" >> "$GITHUB_OUTPUT"
           echo "Sync needed for upstream release ${TAG}"
           git show "${TAG}:app/build.gradle.kts" > /tmp/upstream-build.gradle.kts
-          python3 scripts/upstream_sync.py next-version \
+          python3 -I -P /tmp/upstream_sync.py next-version \
             --current-build app/build.gradle.kts \
             --upstream-build /tmp/upstream-build.gradle.kts \
             --upstream-version "$UPSTREAM_VERSION" \
@@ -129,7 +132,7 @@ jobs:
             echo "Merge conflicts detected:"
             cat /tmp/conflicts.txt
             set +e
-            python3 scripts/upstream_sync.py resolve-conflicts \
+            python3 -I -P /tmp/upstream_sync.py resolve-conflicts \
               --repo . \
               --upstream-tag "$TAG" \
               --upstream-version "$UPSTREAM_VERSION" > /tmp/resolve.log 2>&1
@@ -155,7 +158,7 @@ jobs:
           git commit -m "chore(sync): merge upstream ${TAG}" \
             -m "Sync ${UPSTREAM_URL} into the fork."
 
-          python3 scripts/upstream_sync.py prepare-release \
+          python3 -I -P /tmp/upstream_sync.py prepare-release \
             --repo . \
             --new-version "$NEW_VERSION" \
             --new-code "$NEW_CODE" \
@@ -243,7 +246,7 @@ jobs:
             fi
             echo "处理冲突或瞬时失败后，请关闭该 issue 并重新触发 workflow。"
           } > "$BODY"
-          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"${ISSUE_TITLE}\") | .number" | head -1)"
+          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$FORK_REPO" --body-file "$BODY"
           else
@@ -258,6 +261,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout prepared branch
         uses: actions/checkout@v4
@@ -265,6 +270,9 @@ jobs:
           ref: ${{ needs.prepare.outputs.branch }}
           persist-credentials: false
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run upstream sync helper tests
+        run: python3 -m unittest discover -s scripts -p "test_upstream_sync.py" -v
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -298,8 +306,6 @@ jobs:
       pull-requests: write
       actions: write
       issues: write
-    env:
-      FORK_REPO: Iksutuy/BiBi-Keyboard
     steps:
       - name: Merge pull request
         id: merge
@@ -361,25 +367,26 @@ jobs:
           MERGE_SHA: ${{ steps.merge.outputs.merge_sha }}
         run: |
           set -euo pipefail
-          RUN_ID=""
+          DISPATCH_OK=false
           for attempt in 1 2 3; do
+            if gh workflow run release-on-version-bump.yml --repo "$FORK_REPO" --ref main -f force_release=true; then
+              DISPATCH_OK=true
+              break
+            fi
+            echo "Release workflow dispatch attempt ${attempt} failed." >&2
+            sleep 5
+          done
+          if [ "$DISPATCH_OK" != "true" ]; then
+            echo "Release workflow dispatch failed." >&2
+            exit 1
+          fi
+          RUN_ID=""
+          for i in $(seq 1 24); do
             set +e
-            gh workflow run release-on-version-bump.yml --repo "$FORK_REPO" --ref main -f force_release=true
+            RUN_ID="$(gh run list --repo "$FORK_REPO" --workflow release-on-version-bump.yml --branch main --event workflow_dispatch --limit 20 --json databaseId,headSha --jq "first(.[] | select(.headSha == \"${MERGE_SHA}\") | .databaseId) // empty" 2>/dev/null)"
             RC=$?
             set -e
-            if [ "$RC" -ne 0 ]; then
-              echo "Release workflow dispatch attempt ${attempt} failed." >&2
-              sleep 5
-              continue
-            fi
-            for i in $(seq 1 12); do
-              RUN_ID="$(gh run list --repo "$FORK_REPO" --workflow release-on-version-bump.yml --branch main --event workflow_dispatch --limit 20 --json databaseId,headSha --jq ".[] | select(.headSha == \"${MERGE_SHA}\") | .databaseId" | head -1)"
-              if [ -n "$RUN_ID" ]; then
-                break
-              fi
-              sleep 5
-            done
-            if [ -n "$RUN_ID" ]; then
+            if [ "$RC" -eq 0 ] && [ -n "$RUN_ID" ]; then
               break
             fi
             sleep 5
@@ -420,7 +427,7 @@ jobs:
             echo
             echo "若 PR 已合并，请关闭该 issue 后在 main 上手动触发 release-on-version-bump.yml（force_release=true）。"
           } > "$BODY"
-          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"${ISSUE_TITLE}\") | .number" | head -1)"
+          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$FORK_REPO" --body-file "$BODY"
           else
@@ -457,7 +464,7 @@ jobs:
             echo
             echo "修复构建问题后，请关闭该 issue 并重新触发 workflow。"
           } > "$BODY"
-          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"${ISSUE_TITLE}\") | .number" | head -1)"
+          EXISTING="$(gh issue list --repo "$FORK_REPO" --state open --limit 100 --json number,title --jq "first(.[] | select(.title == \"${ISSUE_TITLE}\") | .number) // empty")"
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$FORK_REPO" --body-file "$BODY"
           else

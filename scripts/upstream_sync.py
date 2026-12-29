@@ -650,7 +650,7 @@ def update_readme_versions(
     ``v``) are replaced, so historical versions and similarly prefixed versions
     such as ``4.7.2-sui.10`` stay untouched.  The old upstream baseline is
     derived from ``current_version`` by dropping the ``-sui.N`` suffix and is
-    replaced only inside backticks.
+    replaced only on the line that also contains the current fork version.
 
     Args:
         text: README contents.
@@ -669,13 +669,21 @@ def update_readme_versions(
         prefix = "v" if match.group(0).startswith("v") else ""
         return f"{prefix}{new_version}"
 
-    updated = version_pattern.sub(replace_match, text)
     old_baseline = re.sub(r"-sui\.\d+$", "", _strip_v(current_version))
-    if old_baseline and old_baseline != upstream_version:
-        updated = updated.replace(
-            f"`{old_baseline}`", f"`{upstream_version}`", 1
-        )
-    return updated
+    updated_lines: list[str] = []
+    for line in text.splitlines(keepends=True):
+        has_current_version = current_version in line
+        updated_line = version_pattern.sub(replace_match, line)
+        if (
+            has_current_version
+            and old_baseline
+            and old_baseline != upstream_version
+        ):
+            updated_line = updated_line.replace(
+                f"`{old_baseline}`", f"`{upstream_version}`", 1
+            )
+        updated_lines.append(updated_line)
+    return "".join(updated_lines)
 
 
 def prepare_release(

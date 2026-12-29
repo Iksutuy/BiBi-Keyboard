@@ -90,3 +90,10 @@
 - Release 选择改为 SemVer 最高（旧维护版更晚发布不回退），并拒绝低于当前 fork 基线的上游版本；README 只改第一处当前反引号基线；测试增至 35 个。
 - 现有 release workflow 保持未修改，固定 `prerelease: false` 的限制已写入 spec/UPSTREAM_SYNC/KB。
 - `git diff --check main` 通过（测试 fixture 冲突标记改为缩进，解析器支持缩进标记）。
+
+## 复核修订（第二轮独立审查后，2026-12-29）
+
+- 修复 `report-verify-failure` 缺 `FORK_REPO`：仓库变量移到顶层 workflow `env`，所有 job 共享。
+- 修复 `prepare` 可能执行合并后仓库 Python 的问题：`HEAD:scripts/upstream_sync.py` 复制到 `/tmp`，以 `python3 -I -P /tmp/upstream_sync.py` 隔离执行；helper 单测移到只读 `verify` job，与构建一起在无写权限环境运行。
+- 修复 dispatch 重复触发风险：仅 `gh workflow run` 命令失败时重试；命令成功后只轮询确认 run 出现，不重复 dispatch；改用 jq `first(...) // empty` 避免 `head -1` 与 pipefail 冲突。
+- README 当前基线替换限定在包含当前版本的行；测试增至 36 个；合同测试覆盖顶层 env、job 边界与可信 `/tmp` helper。

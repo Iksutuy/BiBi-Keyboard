@@ -495,6 +495,20 @@ class ReadmeTests(unittest.TestCase):
         self.assertNotIn("4.7.2-sui.1`", updated)
 
 
+    def test_update_readme_versions_only_changes_baseline_on_current_version_line(self) -> None:
+        text = (
+            "历史：上游 `4.7.2` 是当时基线。\n"
+            "当前测试版 `4.7.2-sui.1`，代码已合入上游 `4.7.2`。\n"
+        )
+        updated = sync.update_readme_versions(
+            text, "4.7.2-sui.1", "5.0.0-beta.1-sui.1", "5.0.0-beta.1"
+        )
+        self.assertIn("历史：上游 `4.7.2` 是当时基线。", updated)
+        self.assertIn(
+            "当前测试版 `5.0.0-beta.1-sui.1`，代码已合入上游 `5.0.0-beta.1`。",
+            updated,
+        )
+
     def test_update_readme_versions_does_not_rewrite_later_baseline_mentions(self) -> None:
         text = (
             "当前测试版 `4.7.2-sui.1`，代码已合入上游 `4.7.2`。\n"
@@ -929,10 +943,36 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("dry_run:", text)
         for job in ("prepare:", "verify:", "finalize:", "report-verify-failure:"):
             self.assertIn(f"\n  {job}\n", text)
-        self.assertIn("    permissions:\n      contents: read\n", text)
+        self.assertIn(
+            "env:\n  UPSTREAM_REPO: BryceWG/BiBi-Keyboard\n"
+            "  FORK_REPO: Iksutuy/BiBi-Keyboard\n",
+            text,
+        )
         self.assertIn("GITHUB_RUN_ATTEMPT", text)
         self.assertIn("force_release=true", text)
         self.assertIn("needs: [prepare, verify]", text)
+        self.assertIn(
+            "git show HEAD:scripts/upstream_sync.py > /tmp/upstream_sync.py", text
+        )
+        self.assertIn("python3 -I -P /tmp/upstream_sync.py", text)
+
+        prepare = self._job_block(text, "prepare")
+        verify = self._job_block(text, "verify")
+        self.assertNotIn("unittest discover", prepare)
+        self.assertIn("unittest discover", verify)
+        self.assertIn("permissions:\n      contents: read", verify)
+        self.assertNotIn("contents: write", verify)
+
+    @staticmethod
+    def _job_block(text: str, job: str) -> str:
+        match = re.search(
+            rf"\n  {re.escape(job)}:\n(.*?)(?=\n  [a-z][a-z-]*:\n|\Z)",
+            text,
+            re.DOTALL,
+        )
+        if not match:
+            raise AssertionError(f"job block not found: {job}")
+        return match.group(1)
 
     def test_release_workflow_section_regex_is_the_one_we_generate_for(self) -> None:
         release = (
