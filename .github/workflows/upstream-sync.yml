@@ -193,7 +193,7 @@ jobs:
 
           - Target version: ${NEW_VERSION} (versionCode ${NEW_CODE})
           - Metadata conflicts were resolved automatically; unsupported conflicts stop the workflow and open an issue.
-          - Helper tests passed. This PR is merged only after the build verification job succeeds.
+          - Helper tests and build verification run in a separate read-only verify job; this PR is merged only after that job succeeds.
           - After merge, this workflow dispatches the release workflow for main.
           EOF
           PR_URL="$(gh pr create --repo "$FORK_REPO" --base main --head "$BRANCH" --title "chore(sync): upstream ${TAG}" --body-file "$BODY")"
@@ -270,6 +270,11 @@ jobs:
           ref: ${{ needs.prepare.outputs.branch }}
           persist-credentials: false
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Run upstream sync helper tests
         run: python3 -m unittest discover -s scripts -p "test_upstream_sync.py" -v

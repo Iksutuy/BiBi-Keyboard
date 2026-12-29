@@ -959,6 +959,7 @@ class WorkflowContractTests(unittest.TestCase):
         prepare = self._job_block(text, "prepare")
         verify = self._job_block(text, "verify")
         self.assertNotIn("unittest discover", prepare)
+        self.assertIn("Set up Python 3.12", verify)
         self.assertIn("unittest discover", verify)
         self.assertIn("permissions:\n      contents: read", verify)
         self.assertNotIn("contents: write", verify)
