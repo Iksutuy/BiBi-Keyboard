@@ -1,12 +1,12 @@
 # BiBi-Keyboard fork — 开发交接与知识库
 
-> **2026-12-24 更新**：代码已合入上游 `v4.7.2`（`upstream/main` `03628dc7`，15 个提交；同步分支 `chore/sync-upstream-4.7.2`）并推进版本到 **`4.7.2-sui.1`**（`versionCode=185`）。合并 main 后由 release workflow 构建发布；上一发布为 `v4.7.1-sui.4`。上游 v4.7.2 的截图功能均已在 fork 中；本次补入设置 UI 重构、JVM 21 等后续改动，fork 特性全部保留。当前 `origin/main` 以 `git log origin/main` 为准。
+> **2026-12-29 更新**：代码已通过 merge `21b86d51` 合入上游 `v5.0.0-beta.1`（`e134fde5`；同步分支 `chore/sync-upstream-5.0.0-beta.1`）并推进版本到 **`5.0.0-beta.1-sui.1`**（`versionCode=186`）。上游 v5 改为插件化 ASR，旧 DashScope Kotlin 引擎/设置 UI 删除；fork 的百炼默认端点与 Workspace ID 迁移到内置 `dashscope` 插件（见 4.4）。`upstream/main` 在 tag 之后还有 3 个未发布提交（`8f2c651f`），本次未合入。合并 main 后由 release workflow 构建；因版本名含 `beta`，v5 release workflow 会自动发布为 Pre-release 并跳过 `version.json` 更新。当前 `origin/main` 以 `git log origin/main` 为准。
 
 > 最后更新：2026-12-29（Asia/Shanghai）
 > 2026-12-29 更新：新增 `.github/workflows/upstream-sync.yml` 自动跟随上游最新 Release（含 Pre-release），见第 8 节。
 > 适用仓库：`D:\Project\BiBi-Keyboard`（`Iksutuy/BiBi-Keyboard`）
 > 配套仓库：`D:\Project\fcitx5-android-bibi-keyboard`（Fcitx fork，最新 `v0.4.3`）
-> 当前 `origin/main`（同步前）：`55ba641e`；同步分支已合入上游 `03628dc7`，版本推进到 `v4.7.2-sui.1` / `185`；上一 Release：`v4.7.1-sui.4`
+> 当前 `origin/main`（同步前）：`55699908`；同步分支 merge `21b86d51` 已合入上游 `v5.0.0-beta.1`（`e134fde5`），版本推进到 `5.0.0-beta.1-sui.1` / `186`；上一 Release：`v4.7.2-sui.1`
 > 给在其他终端/新会话开发新功能的人：先读第 0、3、4 节；上游同步见 [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md)。
 
 ## 0. 一分钟上手
@@ -33,19 +33,18 @@ Fork 是 BiBi Keyboard 的测试分支，保留上游功能与默认行为，针
 2. **SUI 无法使用增强保活**：SUI 是 Magisk 模块、无管理器应用，Porter 的 Shizuku 后端误报不可用/未检测到 root；fork 通过 Shizuku API 直接接入 SUI，SUI 可用时优先于 root。
 3. **保活/看门狗生命周期不可靠**：SUI 初始化/重连竞态、watchdog 恢复广播旧客户端代次、shell 输出阻塞/超时、FGS 被系统拒绝后的重启循环、无界重试；P2 修复并加有界退避/稳定重置。
 
-## 2. 当前状态（2026-12-24）
+## 2. 当前状态（2026-12-29）
 
 | 项目 | 值 |
 |---|---|
-| Fork `origin/main`（同步前） | `55ba641e`（Merge PR #10，`v4.7.1-sui.4`）；同步分支 `chore/sync-upstream-4.7.2` 合并上游 `03628dc7` |
-| 上游 `upstream/main`（BryceWG） | `03628dc7`（v4.7.2）；同步后 `upstream-only=0` |
-| Fork 独有提交 | 38（`git rev-list --count upstream/main..HEAD`，含 merge、文档与版本提交） |
-| Fork 相对上游差异 | `git diff --shortstat upstream/main..HEAD`：58 files changed, 2644 insertions(+), 169 deletions(-)（含文档/README） |
-| 发布 | 上一发布 `v4.7.1-sui.4`；本次 `v4.7.2-sui.1`、`versionCode=185`（合并 main 后由 release workflow 构建） |
-| 上一版 | `v4.7.1-sui.3`（`sui.2` 真机确认麦克风 FGS 修复）；`sui.1` |
+| Fork `origin/main`（同步前） | `55699908`（Merge PR #14，自动同步 workflow 文档）；同步分支 `chore/sync-upstream-5.0.0-beta.1` |
+| 上游同步目标 | tag `v5.0.0-beta.1` = `e134fde5`；`upstream/main` = `8f2c651f`（tag 后 3 个未合入提交） |
+| Fork merge commit | `21b86d51`（双亲 `55699908` + `e134fde5`） |
+| Fork 相对上游 tag 差异 | 53 files changed, 5377 insertions(+), 168 deletions(-)（含文档/README/插件补丁） |
+| 发布 | 上一发布 `v4.7.2-sui.1`；本次 `v5.0.0-beta.1-sui.1`、`versionCode=186`（合并 main 后由 release workflow 构建；Pre-release，跳过 `version.json`） |
 | 配套 Fcitx | `v0.4.3`（`Iksutuy/fcitx5-android-bibi-keyboard`） |
 
-Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.2-sui.1
+Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v5.0.0-beta.1-sui.1
 
 ## 3. 代码地图（按需求找文件）
 
@@ -59,9 +58,10 @@ Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.2-sui.1
 | 设置页前置检查/异步 | `ui/settings/compose/screens/OtherSettingsActions.kt`、`OtherSettingsScreen.kt`、`PrivilegedAccessManager.kt` | 编译 + 真机 |
 | 保活文案 | `app/src/main/res/values*/strings_floating.xml`（5 个 locale） | `StringEscape` 等；保留全部 key |
 | 构建/版本 | `app/build.gradle.kts`（`versionName`/`versionCode`）、`CHANGELOG*.md` | 发布说明 |
+| DashScope（百炼/千问 MaaS/Workspace） | `app/src/main/assets/plugins/scripts/dashscope.bibi-asr.js`、`app/src/main/assets/plugins/manifest-lock.json`、`store/DashScopePrefsCompat.kt`、`store/LegacyProviderConfigFields.kt` | `scripts/test_dashscope_plugin_contract.py`、`DashScopePrefsCompatTest` |
 | 上游同步 | `UPSTREAM_SYNC.md` | 本文件、README |
 
-**共享上游基础设施（不是 fork 独有）**：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、`.github/workflows/release-on-version-bump.yml`、`version.json`——与上游同源但 fork 对 workflow 有版本后缀/仓库分支适配，`version.json` 保持 fork 当前发布内容（非逐字节一致）；改动前先读 `UPSTREAM_SYNC.md` 与第 6 节。
+**共享上游基础设施（不是 fork 独有）**：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、`.github/workflows/release-on-version-bump.yml`、`version.json`——与上游 v5 同源（v5 release workflow 自动识别 `-beta` 等预发布后缀并跳过 `version.json`）；改动前先读 `UPSTREAM_SYNC.md` 与第 6 节。
 
 ## 4. 防回归红线（改代码前必读）
 
@@ -79,9 +79,15 @@ Release：https://github.com/Iksutuy/BiBi-Keyboard/releases/tag/v4.7.2-sui.1
 
 ### 4.3 字符串 / 构建 / 发布
 - 5 个 locale 的 `strings_floating.xml` 都要保留麦克风通知 4 个 key 与 SUI 3 条文案。
-- `versionName = <上游版本>-sui.N`（当前 `4.7.2-sui.1`）；`versionCode = 185`（当前）；release 构建需 `GRADLE_OPTS=-Xmx5g`。
+- `versionName = <上游版本>-sui.N`（当前 `5.0.0-beta.1-sui.1`）；`versionCode = 186`（当前）；release 构建需 `GRADLE_OPTS=-Xmx5g`。
 - 测试包使用测试签名 `56:80:20:2E:...`，可覆盖安装；不要提交 `app/build`、APK、`.superpowers/`。
 - `docs/` 被 `.gitignore` 忽略；新增 docs 文件用 `git add -f`（本知识库在根目录，不受影响）。
+
+### 4.4 DashScope 插件补丁（v5 起）
+- v5 上游已删除旧 DashScope Kotlin 引擎、`AsrDashScopeConfig`/`AsrOnlineSettingsFields` 与对应设置路由；不要再从旧版本恢复这些文件，统一修改内置插件。
+- 内置脚本 `dashscope.bibi-asr.js` 中 `cn`/`intl` 默认指向阿里云百炼（`dashscope.aliyuncs.com` / `dashscope-intl.aliyuncs.com`），`qianwen_cn`/`qianwen_intl` 指向千问 MaaS；`buildAuthHeaders` 在百炼/自定义端点附带 `X-DashScope-WorkSpace`。
+- 修改脚本后必须同步更新 `manifest-lock.json` 的 `sha256`（并用 Python contract test 验证），以及 `workspaceId` 字段/域名白名单/`hotwordSync.scopeConfigKeys`。
+- 旧用户配置迁移：`LegacyPrefsKeys.KEY_DASH_WORKSPACE_ID` + `LegacyProviderConfigFields.DashScope.WORKSPACE_ID`；`DashScopePrefsCompat.normalizeDashRegion` 必须保留 `qianwen_cn`/`qianwen_intl`。
 
 ## 5. 功能与历史（PR 级别）
 
@@ -124,7 +130,8 @@ $env:KEYSTORE_PASSWORD='syncclipboard-test'; $env:KEY_ALIAS='syncclipboard-test'
 ```
 
 - 已验证（4.7.1-sui.3）：`compileDebugKotlin`、`ktlintMainSourceSetCheck`（含 `--rerun-tasks`）、`assembleRelease` 通过；纯逻辑测试 `SuiInitStateTest` / `RecoveryLaunchGateTest` / `StableForegroundTimerPolicyTest` 通过（通过临时过滤 init 脚本运行）。
-- 已验证（2026-12-24 上游 v4.7.2 同步，版本推进 4.7.2-sui.1/185）：`:app:compileDebugKotlin` 与 `:app:ktlintMainSourceSetCheck` 通过（含 `--rerun-tasks`）；用临时源集过滤运行 fork 相关纯 JVM 测试共 5 个测试类 18 个用例全部通过（`DashscopeRecognitionWorkspaceTest` 3、`DashScopePrefsCompatTest` 10、`SuiInitStateTest` 3、`RecoveryLaunchGateTest` 1、`StableForegroundTimerPolicyTest` 1）。完整 `testDebugUnitTest` 仍被上述既有测试源编译错误阻塞；未运行 `assembleRelease`。
+- 已验证（2026-12-29 上游 v5.0.0-beta.1 手动同步，版本推进 5.0.0-beta.1-sui.1/186）：`:app:compileDebugKotlin` 通过；`:app:ktlintMainSourceSetCheck` 通过；`DashScopePrefsCompatTest` 6/6 通过（临时移开基线编译失败的 3 个测试源）；`scripts/test_upstream_sync.py` 36/36 与 `scripts/test_dashscope_plugin_contract.py` 4/4 通过；`node --check` 通过。完整 `:app:compileDebugUnitTestKotlin` 仍被 3 个既有无关测试源编译错误阻塞（`VadDetectorTuningTest`、`InputConnectionHelperStreamingPreviewTest`、`KeyboardLayoutBundleTest`）；`OpenSourceVadEndToEndVerificationTest` 因上游 v5 删除旧引擎文件而基线失败。
+- 历史验证（2026-12-24 v4.7.2 同步）：`:app:compileDebugKotlin` 与 ktlint 通过；临时源集 5 个测试类 18 个用例全通过（`DashscopeRecognitionWorkspaceTest` 3、`DashScopePrefsCompatTest` 10、`SuiInitStateTest` 3、`RecoveryLaunchGateTest` 1、`StableForegroundTimerPolicyTest` 1）。
 - **完整 `testDebugUnitTest` 被既有无关测试源编译错误阻塞**：`AsrVendorRegistryTest`/`CurrentAsrConstructionBaseline`、`VadDetectorTuningTest`、`InputConnectionHelperStreamingPreviewTest`、`KeyboardLayoutBundleTest`。不要把这些错误误判为新改动导致。
 - APK 校验：`versionName=4.7.1-sui.3`、`versionCode=183`、测试签名 `5680202e...`、manifest 保留 `microphone` 与 `specialUse` FGS 类型；SHA `E0BB31D9...`。
 - **未验证**：SUI 重连、shell 超时、watchdog 恢复、FGS 拒绝/退避/2 分钟稳定重置、4.7.1-sui.3 的 P2 分支均未真机验证；`4.7.1-sui.2` 的麦克风 FGS 行为已真机确认。
@@ -132,10 +139,10 @@ $env:KEYSTORE_PASSWORD='syncclipboard-test'; $env:KEY_ALIAS='syncclipboard-test'
 
 ## 8. 上游同步
 
-- 上游 `BryceWG/BiBi-Keyboard`：当前 `upstream/main=03628dc7`（v4.7.2 tag 之后 13 个设置 UI/JVM21 提交）；同步分支已包含该提交，**0 上游独有提交**。2026-12-24 同步冲突 4 个文件（CHANGELOG/CHANGELOG_EN、`app/build.gradle.kts` 的 versionName、`version.json`），均按“保留本地版本/特性 + 记录上游 v4.7.2 段”解决。
+- 上游 `BryceWG/BiBi-Keyboard`：当前同步目标 `v5.0.0-beta.1`（`e134fde5`）已通过 merge `21b86d51` 合入；`upstream/main=8f2c651f` 比 tag 多 3 个未发布提交，本次未合入。本次手动解决 21 个冲突文件（DashScope 旧引擎/UI 上游删除、Prefs/Keys/Compat/设置路由、release workflow、版本/CHANGELOG 等），详见 `UPSTREAM_SYNC.md` 第 1 节。
 - 审计/流程：`UPSTREAM_SYNC.md`（上游热点、冲突规则、同步步骤、验证、版本策略、回退）。
-- 自动同步：`.github/workflows/upstream-sync.yml`（2026-12-29 新增）每天 UTC 03:00 检查上游最高 SemVer Release（含 Pre-release；旧维护版更晚发布不回退），按 `<上游完整版本>-sui.N` 推进版本，自动解决 CHANGELOG/version.json/仅版本字段的 build.gradle.kts 冲突；其他冲突停止并创建/更新 issue。job 分离：`prepare`（写权限，仅 `/tmp/upstream_sync.py` 可信 helper + git/gh，不执行合并后代码）→ `verify`（`contents: read`，helper 单测 + 构建 `compileDebugKotlin` + `ktlintMainSourceSetCheck`）→ `finalize`（不 checkout，merge commit 合并 PR、轮询 main、dispatch `release-on-version-bump.yml` 并确认 run）。同一 tag 的 open issue 存在时会跳过后续定时运行，关闭 issue 后重试；dry run 只做准备、跳过 helper 单测/构建、不产生外部副作用。需仓库设置允许 `GITHUB_TOKEN` 创建 PR 且启用 Issues（均已启用）；现有 release workflow 未修改，固定 `prerelease: false`，即 fork 同步上游 Pre-release 后仍发布正式 Release。
-- 手动流程仍见 `UPSTREAM_SYNC.md` 第 3 节；自动流程见第 3.1 节。2026-12-24 的同步使用 `chore/sync-upstream-4.7.2`，版本推进到 4.7.2-sui.1 / 185；当前最新上游 Pre-release `v5.0.0-beta.1` 与 fork 存在代码冲突；2026-12-29 首次运行 `52527864539` 已停止并创建 issue #13（21 个冲突文件），未合并/未发版；第二次运行 `52528033821` 因 open issue 跳过。
+- 自动同步：`.github/workflows/upstream-sync.yml`（2026-12-29 新增）每天 UTC 03:00 检查上游最高 SemVer Release（含 Pre-release；旧维护版更晚发布不回退），按 `<上游完整版本>-sui.N` 推进版本，自动解决 CHANGELOG/version.json/仅版本字段的 build.gradle.kts 冲突；其他冲突停止并创建/更新 issue。job 分离：`prepare`（写权限，仅 `/tmp/upstream_sync.py` 可信 helper + git/gh，不执行合并后代码）→ `verify`（`contents: read`，helper 单测 + 构建 `compileDebugKotlin` + `ktlintMainSourceSetCheck`）→ `finalize`（不 checkout，merge commit 合并 PR、轮询 main、dispatch `release-on-version-bump.yml` 并确认 run）。同一 tag 的 open issue 存在时会跳过后续定时运行，关闭 issue 后重试；dry run 只做准备、跳过 helper 单测/构建、不产生外部副作用。需仓库设置允许 `GITHUB_TOKEN` 创建 PR 且启用 Issues（均已启用）；合入上游 v5 后 release workflow 由上游同源：自动识别 `versionName` 的 `-beta` 等预发布后缀，发布 Pre-release 并跳过 `version.json` 更新；自动同步上游含预发布后缀的版本时会发布 Pre-release。
+- 手动流程仍见 `UPSTREAM_SYNC.md` 第 3 节；自动流程见第 3.1 节。2026-12-24 的同步使用 `chore/sync-upstream-4.7.2`，版本推进到 4.7.2-sui.1 / 185；上游 Pre-release `v5.0.0-beta.1` 曾与 fork 存在代码冲突；2026-12-29 首次运行 `52527864539` 已停止并创建 issue #13（21 个冲突文件），未合并/未发版；第二次运行 `52528033821` 因 open issue 跳过；随后手动同步分支 `chore/sync-upstream-5.0.0-beta.1` 解决冲突并推进版本，合并后关闭 #13。
 - 关键冲突热点：`ui/floating/*`、`AsrRecognitionService.kt`、`AndroidManifest.xml`、5 个 `strings_floating.xml`、`OtherSettingsActions/Screen.kt`、`app/build.gradle.kts`、`proguard-rules.pro`、`App.kt`、README/CHANGELOG、`settings.gradle.kts`（若未来加 `:scripts`）。
 - 上游活跃文件（当前与上游一致，改动前先对齐）：`scripts/generate_app_icons.py`、`scripts/prune_silero_vad.py`、`app/libs/foxlet/rebuild.py`、release workflow、`version.json`（发布自动更新）。
 - 未来同步时保留：`AsrRecognitionService` microphone FGS、`RecognitionMicForeground`、SUI 直连/`PrivilegedKeepAliveUserService`/ProGuard keep、FGS 自愈、`versionName` 后缀、5 locale 文案、fork 新增测试/docs。
