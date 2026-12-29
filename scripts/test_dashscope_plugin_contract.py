@@ -64,6 +64,12 @@ class DashScopePluginContractTest(unittest.TestCase):
         )
         self.assertIn('headers["X-DashScope-WorkSpace"] = workspaceId;', script)
         self.assertIn('if (region === "qianwen_cn" || region === "qianwen_intl") return "";', script)
+        # Embedded plugin manifest must stay in sync with manifest-lock.json.
+        self.assertIn('version: "1.3.1"', script)
+        self.assertIn('"dashscope.aliyuncs.com"', script)
+        self.assertIn('key: "workspaceId"', script)
+        self.assertIn('value: "qianwen_cn"', script)
+        self.assertIn('scopeConfigKeys: ["apiKey", "region", "customEndpoint", "workspaceId", "model"]', script)
         # Only the shared header builder may construct the Authorization header.
         self.assertEqual(1, script.count("Authorization: `Bearer ${apiKey}`"))
 

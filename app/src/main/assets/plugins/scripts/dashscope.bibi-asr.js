@@ -2077,7 +2077,7 @@ var plugin = {
       "Alibaba Qianwen（DashScope）音声認識（Fun-ASR / Qwen-Audio ファイル認識とリアルタイム WebSocket ストリーミング）。",
       "التعرّف على الكلام عبر Alibaba Qianwen (DashScope) (التعرّف على الملفات وبث WebSocket الفوري لنماذج Fun-ASR / Qwen-Audio)."
     ),
-    version: "1.3.0",
+    version: "1.3.1",
     minApiVersion: 1,
     tags: ["online", "recommended", "streaming", "non_streaming", "chinese_dialect", "accurate"],
     capabilities: [
@@ -2088,7 +2088,12 @@ var plugin = {
       "precompiled_hotwords",
       "context_prompt"
     ],
-    allowedDomains: ["maas.qianwenaiapi.com", "maas.qwencloudapi.com"],
+    allowedDomains: [
+      "dashscope.aliyuncs.com",
+      "dashscope-intl.aliyuncs.com",
+      "maas.qianwenaiapi.com",
+      "maas.qwencloudapi.com"
+    ],
     allowUserConfiguredEndpointHost: true,
     batchAudioFormat: "wav_16k_mono",
     streamSampleRate: 16e3,
@@ -2200,7 +2205,7 @@ var plugin = {
       defaultMode: "unsupported"
     },
     hotwordSync: {
-      scopeConfigKeys: ["apiKey", "region", "customEndpoint", "model"],
+      scopeConfigKeys: ["apiKey", "region", "customEndpoint", "workspaceId", "model"],
       maxWords: 2e3
     },
     configSchema: [
@@ -2320,21 +2325,41 @@ var plugin = {
           {
             value: "cn",
             label: localized(
-              "Mainland China (maas.qianwenaiapi.com)",
-              "中国大陆（maas.qianwenaiapi.com）",
-              "中國大陸（maas.qianwenaiapi.com）",
-              "中国本土（maas.qianwenaiapi.com）",
-              "الصين القارية (maas.qianwenaiapi.com)"
+              "Alibaba Cloud Bailian · Mainland China (dashscope.aliyuncs.com)",
+              "阿里云百炼 · 中国大陆（dashscope.aliyuncs.com）",
+              "阿里雲百煉 · 中國大陸（dashscope.aliyuncs.com）",
+              "Alibaba Cloud Bailian・中国本土（dashscope.aliyuncs.com）",
+              "Alibaba Cloud Bailian · الصين القارية (dashscope.aliyuncs.com)"
             )
           },
           {
             value: "intl",
             label: localized(
-              "International (maas.qwencloudapi.com)",
-              "国际（maas.qwencloudapi.com）",
-              "國際（maas.qwencloudapi.com）",
-              "国際（maas.qwencloudapi.com）",
-              "دولي (maas.qwencloudapi.com)"
+              "Alibaba Cloud Bailian · International (dashscope-intl.aliyuncs.com)",
+              "阿里云百炼 · 国际（dashscope-intl.aliyuncs.com）",
+              "阿里雲百煉 · 國際（dashscope-intl.aliyuncs.com）",
+              "Alibaba Cloud Bailian・国際（dashscope-intl.aliyuncs.com）",
+              "Alibaba Cloud Bailian · دولي (dashscope-intl.aliyuncs.com)"
+            )
+          },
+          {
+            value: "qianwen_cn",
+            label: localized(
+              "Qwen MaaS · Mainland China (maas.qianwenaiapi.com)",
+              "千问 MaaS · 中国大陆（maas.qianwenaiapi.com）",
+              "千問 MaaS · 中國大陸（maas.qianwenaiapi.com）",
+              "Qwen MaaS・中国本土（maas.qianwenaiapi.com）",
+              "Qwen MaaS · الصين القارية (maas.qianwenaiapi.com)"
+            )
+          },
+          {
+            value: "qianwen_intl",
+            label: localized(
+              "Qwen MaaS · International (maas.qwencloudapi.com)",
+              "千问 MaaS · 国际（maas.qwencloudapi.com）",
+              "千問 MaaS · 國際（maas.qwencloudapi.com）",
+              "Qwen MaaS・国際（maas.qwencloudapi.com）",
+              "Qwen MaaS · دولي (maas.qwencloudapi.com)"
             )
           },
           {
@@ -2370,6 +2395,28 @@ var plugin = {
           "プロトコルとホストのみを入力してください。パス・クエリ・フラグメントは無視されます。",
           "المضيف والبروتوكول فقط؛ يتم تجاهل المسار والاستعلام والجزء."
         )
+      },
+      {
+        key: "workspaceId",
+        type: "text",
+        role: "runtime_option",
+        defaultValue: "",
+        visibleWhen: { field: "region", in: ["cn", "intl", "custom"] },
+        label: localized(
+          "Bailian Workspace ID (optional)",
+          "百炼 Workspace ID（可选）",
+          "百煉 Workspace ID（可選）",
+          "Bailian Workspace ID（任意）",
+          "معرّف مساحة عمل Bailian (اختياري)"
+        ),
+        description: localized(
+          "Sent as X-DashScope-WorkSpace on Bailian/custom endpoints; ignored for Qwen MaaS.",
+          "在百炼/自定义端点作为 X-DashScope-WorkSpace 发送；千问 MaaS 端点忽略。",
+          "在百煉/自訂端點作為 X-DashScope-WorkSpace 傳送；千問 MaaS 端點忽略。",
+          "Bailian/カスタムエンドポイントでは X-DashScope-WorkSpace として送信され、Qwen MaaS では無視されます。",
+          "يُرسل كـ X-DashScope-WorkSpace على نقاط نهاية Bailian/المخصصة؛ يُتجاهل في Qwen MaaS."
+        ),
+        placeholder: localized("workspace-xxxx", "workspace-xxxx", "workspace-xxxx", "workspace-xxxx", "workspace-xxxx")
       },
       {
         key: "prompt",
